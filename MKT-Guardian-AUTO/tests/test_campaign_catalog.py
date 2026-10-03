@@ -49,7 +49,7 @@ class TestCampaignCatalog(unittest.TestCase):
         self.assertGreaterEqual(len(self.catalog.versions(campaign_id)), 3)
         self.assertTrue(self.catalog.can_publish(campaign_id))
 
-    def test_bloqueia_publicacao_duplicada(self):
+    def test_permite_republicacao(self):
         campaign_id = self.catalog.create(self.config)
         self.catalog.update(
             campaign_id,
@@ -68,11 +68,20 @@ class TestCampaignCatalog(unittest.TestCase):
             returned_id="media-123",
         )
 
-        with self.assertRaises(ValueError):
-            self.catalog.update(campaign_id, "PUBLICANDO", self.config, self.creative)
+        republishing = self.catalog.update(campaign_id, "PUBLICANDO", self.config, self.creative)
+        published = self.catalog.update(
+            campaign_id,
+            "PUBLICADA",
+            self.config,
+            self.creative,
+            platform="Instagram",
+            returned_id="media-456",
+        )
 
-        self.assertFalse(self.catalog.can_publish(campaign_id))
-        self.assertEqual(self.catalog.get(campaign_id)["id_retornado"], "media-123")
+        self.assertEqual(republishing["status"], "PUBLICANDO")
+        self.assertEqual(published["status"], "PUBLICADA")
+        self.assertTrue(self.catalog.can_publish(campaign_id))
+        self.assertEqual(self.catalog.get(campaign_id)["id_retornado"], "media-456")
 
     def test_pronta_para_publicar_exige_aprovacao_humana(self):
         campaign_id = self.catalog.create(self.config)

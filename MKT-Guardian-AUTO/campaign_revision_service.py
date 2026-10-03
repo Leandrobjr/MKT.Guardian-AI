@@ -8,13 +8,22 @@ from typing import Any
 
 from campaign_catalog import CampaignCatalog
 from campaign_history import CampaignHistory
-from campaign_coherence import align_headline_gender_with_roteiro
+from campaign_coherence import (
+    align_grooming_headline_gender,
+    align_headline_gender_with_roteiro,
+    is_grooming_headline_gender_coherent,
+)
 from channel_presets import resolve_channel_preset
 from env_loader import load_project_env
 from mkt_agent_01 import MediaFactory
 from opencode_client import HybridAIClient
 from supabase_campaign_bridge import SupabaseCampaignBridge
-from tts_narration import resolve_overlay_cta
+from tts_narration import (
+    narration_matches_headline,
+    narration_quality_errors,
+    narration_sales_contract_errors,
+    resolve_overlay_cta,
+)
 from visual_quality_audit import GeminiVisualQualityAuditor
 
 
@@ -47,6 +56,21 @@ class CampaignRevisionService:
         "tamanho",
         "visualização",
         "visualizacao",
+    )
+
+    _CONTENT_FEEDBACK_MARKERS = (
+        "headline",
+        "manchete",
+        "pronome",
+        "g\u00eanero",
+        "genero",
+        "roteiro",
+        "narra\u00e7\u00e3o",
+        "narracao",
+        "\u00e1udio",
+        "audio",
+        "voz",
+        "fala",
     )
 
     _SERIOUS_EXPRESSION_RULE = (
@@ -139,7 +163,9 @@ class CampaignRevisionService:
             "estilo_fotografico": reference.get("estilo_fotografico", ""),
         }
         cena = f"{cena}. {self._SERIOUS_EXPRESSION_RULE}"
-        headline = self._resolve_headline(campaign, current, snapshot)
+        headline = self._resolve_headline(
+            campaign, current, snapshot, card_message=frase
+        )
         cta = self._CTA_BY_PUBLICO.get(
             publico,
             "TESTE GRÁTIS — PROTEJA SEU WHATSAPP AGORA!",
@@ -180,24 +206,48 @@ class CampaignRevisionService:
         campaign: dict[str, Any],
         current: dict[str, Any],
         snapshot: dict[str, Any],
+        *,
+        card_message: str = "",
     ) -> str:
-        """Preserva a headline editorial escolhida antes de uma revisão."""
+        """Usa a versao atual e aplica coerencia semantica antes da revisao."""
         metadata = campaign.get("metadata") or {}
-        for value in (
-            snapshot.get("headline_escolhida"),
-            metadata.get("headline"),
-            current.get("headline"),
-            snapshot.get("headline"),
-        ):
+        roteiro = str(
+            campaign.get("roteiro")
+            or current.get("roteiro")
+            or snapshot.get("copy_hook")
+            or ""
+        )
+        golpe = str(
+            campaign.get("golpe")
+            or current.get("golpe")
+            or snapshot.get("golpe_id")
+            or ""
+        )
+        values = (
+            (
+                metadata.get("headline"),
+                campaign.get("headline"),
+                current.get("headline"),
+                snapshot.get("headline_escolhida"),
+                snapshot.get("headline"),
+            )
+            if golpe == "grooming"
+            else (
+                snapshot.get("headline_escolhida"),
+                metadata.get("headline"),
+                current.get("headline"),
+                snapshot.get("headline"),
+            )
+        )
+        for value in values:
             text = str(value or "").strip()
-            if text:
-                roteiro = str(
-                    campaign.get("roteiro")
-                    or current.get("roteiro")
-                    or snapshot.get("copy_hook")
-                    or ""
+            if not text:
+                continue
+            if golpe == "grooming":
+                return align_grooming_headline_gender(
+                    text, roteiro, card_message
                 )
-                return align_headline_gender_with_roteiro(text, roteiro)
+            return align_headline_gender_with_roteiro(text, roteiro)
         return ""
 
     @classmethod
@@ -216,7 +266,14 @@ class CampaignRevisionService:
         return f"{headline}\n\n{cta} — {url}"
 
     @classmethod
+    def _requires_content_sync(cls, feedback: str) -> bool:
+        text = (feedback or "").casefold()
+        return any(marker in text for marker in cls._CONTENT_FEEDBACK_MARKERS)
+
+    @classmethod
     def _is_layout_only_feedback(cls, feedback: str) -> bool:
+        if cls._requires_content_sync(feedback):
+            return False
         text = (feedback or "").casefold()
         for restriction in (
             "não alterar a cena",
@@ -294,6 +351,16 @@ class CampaignRevisionService:
         assets: dict[str, Any],
         audit: Any,
     ) -> dict[str, Any]:
+        if str(campaign.get("golpe") or current.get("golpe") or "") == "grooming":
+            headline = str(creative.get("gancho_atencao_inicial") or "")
+            roteiro = str(creative.get("desenvolvimento_copy") or "")
+            card_message = str(creative.get("texto_card_notificacao") or "")
+            if not is_grooming_headline_gender_coherent(
+                headline, roteiro, card_message
+            ):
+                raise CampaignRevisionError(
+                    "Revis\u00e3o bloqueada: g\u00eanero da headline diverge do menor no roteiro."
+                )
         assets["qa_evidence"] = self._qa_evidence(audit)
         revision = int(current.get("version", 0)) + 1
         config = {
@@ -377,6 +444,47 @@ class CampaignRevisionService:
             "canal": campaign.get("canal", ""),
             "midia": campaign.get("midia", ""),
         }
+        if self._requires_content_sync(feedback):
+            assets = factory.reapply_overlay_only(creative, prior_assets)
+            if not assets.get("recomposed"):
+                raise CampaignRevisionError(
+                    "A f\u00e1brica n\u00e3o conseguiu atualizar o card com o conte\u00fado revisado."
+                )
+            assets = factory.reapply_audio_only(creative, assets)
+            if not assets.get("audio_regenerated"):
+                raise CampaignRevisionError(
+                    "A revis?o de conte\u00fado foi bloqueada porque o \u00e1udio n\u00e3o foi regenerado."
+                )
+            narration_script = str(assets.get("narration_script") or "")
+            if not narration_matches_headline(
+                narration_script, creative.get("gancho_atencao_inicial", "")
+            ):
+                raise CampaignRevisionError(
+                    "A revis?o foi bloqueada porque \u00e1udio e headline n\u00e3o est\u00e3o sincronizados."
+                )
+            narration_errors = [
+                *narration_quality_errors(narration_script),
+                *narration_sales_contract_errors(narration_script),
+            ]
+            if narration_errors:
+                raise CampaignRevisionError(
+                    "A revis?o foi bloqueada por erro no roteiro de \u00e1udio: "
+                    + "; ".join(narration_errors)
+                )
+            audit = None
+            for _ in range(2):
+                audit = auditor.audit(creative, audit_config, assets)
+                if audit.passed:
+                    break
+            if audit is None or not audit.passed:
+                score = audit.overall_score if audit else "indispon\u00edvel"
+                raise CampaignRevisionError(
+                    f"Conte\u00fado revisado reprovado pela QA multimodal ({score}/10)."
+                )
+            return self._persist_revision(
+                campaign, current, creative, assets, audit
+            )
+
         if self._is_layout_only_feedback(feedback):
             creative.update(
                 {

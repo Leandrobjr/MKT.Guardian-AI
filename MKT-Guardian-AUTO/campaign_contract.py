@@ -334,6 +334,14 @@ def validate_creative_contract(
             "Headline ambígua: parece atribuir à vítima a prática do golpe de PIX."
         )
     narrative = f"{headline} {roteiro}".casefold()
+    if contract.canonical_type_id == "grooming":
+        normalized = re.sub(r"\s+", " ", narrative)
+        if re.search(r"\b(pix|dinheiro|ajuda financeira|pagamento|transferência|transferencia)\b", normalized):
+            errors.append("Grooming não pode conter pedido financeiro, PIX ou transferência.")
+        if not re.search(r"\b(filho|filha|menor|adolescente|criança|crianca)\b", normalized):
+            errors.append("Grooming deve deixar claro que a vítima ? menor/adolescente.")
+        if re.search(r"\b(pai|mãe|mae)\b[^.!?]{0,35}\b(respondeu|responde|responderia)\b", normalized):
+            errors.append("No grooming, o pai/mãe recebe o alerta; quem conversa é o menor.")
     for forbidden_claim in contract.termos_proibidos:
         if forbidden_claim.casefold() in narrative:
             errors.append(

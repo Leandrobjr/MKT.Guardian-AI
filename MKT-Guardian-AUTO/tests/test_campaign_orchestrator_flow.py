@@ -25,6 +25,47 @@ class TestCampaignOrchestratorFlow(unittest.TestCase):
             else:
                 os.environ["STORY_APPROVAL"] = original
 
+    def test_corrige_headline_grooming_com_genero_da_filha(self):
+        orchestrator = CampaignOrchestrator.__new__(CampaignOrchestrator)
+        creative = {
+            "gancho_atencao_inicial": "GRUPO N\u00c3O: OI SUMIDO NO PRIVADO DA SUA FILHA",
+            "desenvolvimento_copy": "Um estranho enviou uma mensagem para a filha de Rafael.",
+            "texto_card_notificacao": "Oi, sumido",
+        }
+        config = {"_campaign_contract": {"canonical_type_id": "grooming"}}
+
+        result = orchestrator._sanitize_headline_semantics(creative, {}, config)
+
+        self.assertEqual(
+            result["gancho_atencao_inicial"],
+            "ESTRANHO CHAMOU SUA FILHA NO PRIVADO \u2014 N\u00c3O NO GRUPO",
+        )
+        self.assertNotIn("SUMIDO", result["gancho_atencao_inicial"])
+
+
+    def test_corrige_caso_real_sem_depender_do_contrato(self):
+        orchestrator = CampaignOrchestrator.__new__(CampaignOrchestrator)
+        creative = {
+            "gancho_atencao_inicial": (
+                "SEU FILHO RECEBEU 'OI SUMIDO' DE N\u00daMERO DESCONHECIDO."
+            ),
+            "desenvolvimento_copy": (
+                "Um estranho elogiou a filha de Seu Rafael no chat do WhatsApp "
+                "e pediu foto."
+            ),
+            "texto_card_notificacao": "Oi, sumido",
+        }
+
+        result = orchestrator._sanitize_headline_semantics(
+            creative, {}, {"golpe_id": "grooming"}
+        )
+
+        self.assertEqual(
+            result["gancho_atencao_inicial"],
+            "SUA FILHA RECEBEU 'OI, SUMIDA' DE UM N\u00daMERO DESCONHECIDO.",
+        )
+
+
 
 if __name__ == "__main__":
     unittest.main()

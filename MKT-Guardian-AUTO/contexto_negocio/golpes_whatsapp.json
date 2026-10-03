@@ -8,7 +8,13 @@
       "golpe_id": "clonagem_whatsapp",
       "ordem_md": 1,
       "titulo": "Clonagem de WhatsApp",
-      "publicos": ["massa", "idosos", "pais", "empresarios", "escolas"],
+      "publicos": [
+        "massa",
+        "idosos",
+        "pais",
+        "empresarios",
+        "escolas"
+      ],
       "frases_golpista": [
         "Recebemos sua solicitação. Digite o código de 6 dígitos enviado por SMS para confirmar sua conta do WhatsApp.",
         "Somos da central de segurança do WhatsApp. Envie o código que chegou por SMS agora ou perderá o acesso.",
@@ -20,7 +26,11 @@
       "golpe_id": "pix_fantasma",
       "ordem_md": 2,
       "titulo": "Falso Pedido de PIX",
-      "publicos": ["massa", "idosos", "pais"],
+      "publicos": [
+        "massa",
+        "idosos",
+        "pais"
+      ],
       "frases_golpista": [
         "Oi, troquei de número. Preciso de um PIX urgente — te explico depois.",
         "Mãe, salva esse número. Preciso que você faça um PIX agora, é emergência.",
@@ -32,7 +42,11 @@
       "golpe_id": "falsa_central",
       "ordem_md": 3,
       "titulo": "Falso Suporte Bancário",
-      "publicos": ["massa", "idosos", "empresarios"],
+      "publicos": [
+        "massa",
+        "idosos",
+        "empresarios"
+      ],
       "frases_golpista": [
         "Aqui é do seu banco. Detectamos uma transação suspeita. Confirme sua senha e o código do cartão agora.",
         "Antifraude: sua conta será bloqueada em 10 minutos se não confirmar os dados por aqui.",
@@ -44,7 +58,10 @@
       "golpe_id": "falsa_central",
       "ordem_md": 4,
       "titulo": "Engenharia Social Emocional",
-      "publicos": ["massa", "idosos"],
+      "publicos": [
+        "massa",
+        "idosos"
+      ],
       "frases_golpista": [
         "Sua conta será bloqueada. Aja agora ou perderá todo o saldo.",
         "Último aviso: transferência suspeita detectada. Responda AGORA para evitar prejuízo.",
@@ -56,7 +73,11 @@
       "golpe_id": "link_malicioso",
       "ordem_md": 5,
       "titulo": "Golpe do Link Malicioso",
-      "publicos": ["massa", "pais", "idosos"],
+      "publicos": [
+        "massa",
+        "pais",
+        "idosos"
+      ],
       "frases_golpista": [
         "Parabéns! Você foi selecionado. Clique aqui para resgatar: bit.ly/brinde-2026",
         "Atualize seu cadastro para receber o prêmio: http://promo-segura.xyz/confirmar",
@@ -68,7 +89,10 @@
       "golpe_id": "falsa_central",
       "ordem_md": 6,
       "titulo": "Golpe da Central de Segurança",
-      "publicos": ["idosos", "massa"],
+      "publicos": [
+        "idosos",
+        "massa"
+      ],
       "frases_golpista": [
         "Central de segurança: detectamos invasão na sua conta. Envie o código SMS para bloquear o acesso do criminoso.",
         "Alerta de fraude! Alguém tentou acessar sua conta. Digite o código de 6 dígitos que chegou agora.",
@@ -80,7 +104,12 @@
       "golpe_id": "falso_emprego",
       "ordem_md": 7,
       "titulo": "Golpe do Falso Emprego",
-      "publicos": ["massa", "pais", "idosos", "empresarios"],
+      "publicos": [
+        "massa",
+        "pais",
+        "idosos",
+        "empresarios"
+      ],
       "frases_golpista": [
         "Vaga home office R$ 3.500/semana! Cadastre-se e pague taxa de admissão de R$ 97 para garantir sua vaga.",
         "Trabalhe pelo celular, renda extra garantida. Envie documentos e taxa de treinamento via PIX.",
@@ -92,7 +121,12 @@
       "golpe_id": "falso_investimento",
       "ordem_md": 8,
       "titulo": "Golpe do Falso Investimento",
-      "publicos": ["massa", "empresarios", "idosos", "pais"],
+      "publicos": [
+        "massa",
+        "empresarios",
+        "idosos",
+        "pais"
+      ],
       "frases_golpista": [
         "Lucro de 15% ao dia garantido! Entre no grupo VIP e faça seu primeiro aporte via PIX.",
         "Robô de investimento automático — R$ 500 viram R$ 5.000 em 7 dias. Cadastre-se pelo link.",
@@ -104,7 +138,10 @@
       "golpe_id": "pix_fantasma",
       "ordem_md": 9,
       "titulo": "Golpe do Boleto Falso",
-      "publicos": ["empresarios", "escolas"],
+      "publicos": [
+        "empresarios",
+        "escolas"
+      ],
       "frases_golpista": [
         "Segue boleto atualizado com desconto. Pague hoje via PIX ou QR Code anexo para evitar juros.",
         "Cobrança em aberto no CNPJ. Confirme pagamento pelo QR Code abaixo — valor com 40% de desconto.",
@@ -116,7 +153,10 @@
       "golpe_id": "pix_fantasma",
       "ordem_md": 10,
       "titulo": "Golpe do QR Code PIX",
-      "publicos": ["massa", "empresarios"],
+      "publicos": [
+        "massa",
+        "empresarios"
+      ],
       "frases_golpista": [
         "Fornecedor: use este QR Code para pagamento com desconto — válido só hoje.",
         "Comprovante em anexo: escaneie o QR para confirmar estorno da compra.",
@@ -128,7 +168,9 @@
       "golpe_id": "phishing",
       "ordem_md": 11,
       "titulo": "Golpe do Catálogo/Falso Produto",
-      "publicos": ["massa"],
+      "publicos": [
+        "massa"
+      ],
       "frases_golpista": [
         "iPhone 15 por R$ 899! Veja catálogo e pague via PIX — entrega em 24h: loja-ofertas.biz",
         "Promoção relâmpago! Celular, TV e notebook com 70% off. Pedido só via link do catálogo.",
@@ -140,7 +182,10 @@
       "golpe_id": "phishing",
       "ordem_md": 12,
       "titulo": "Golpe do Falso Sorteio",
-      "publicos": ["massa", "idosos"],
+      "publicos": [
+        "massa",
+        "idosos"
+      ],
       "frases_golpista": [
         "Você ganhou um prêmio! Clique no link para resgatar antes que expire: bit.ly/premio-2026",
         "Parabéns, você foi sorteado! Confirme seus dados no link para receber o vale-compras.",
@@ -152,7 +197,11 @@
       "golpe_id": "clonagem_whatsapp",
       "ordem_md": 13,
       "titulo": "Golpe da Confirmação de Código",
-      "publicos": ["massa", "idosos", "pais"],
+      "publicos": [
+        "massa",
+        "idosos",
+        "pais"
+      ],
       "frases_golpista": [
         "Preciso que você me passe o código que acabou de chegar por SMS. É urgente, confio em você.",
         "Meu celular descarregou. O WhatsApp mandou código pro seu número — me envia aqui por favor?",
@@ -164,7 +213,11 @@
       "golpe_id": "falso_advogado",
       "ordem_md": 14,
       "titulo": "Golpe do Falso Advogado",
-      "publicos": ["massa", "empresarios", "idosos"],
+      "publicos": [
+        "massa",
+        "empresarios",
+        "idosos"
+      ],
       "frases_golpista": [
         "Dr. Silva, advogado. Seu processo foi favorável. Pague taxa cartorária de R$ 890 via PIX para liberar valor.",
         "Escritório jurídico: acordo disponível. Confirme pagamento de custas para receber indenização ainda hoje.",
@@ -176,7 +229,10 @@
       "golpe_id": "falso_medico",
       "ordem_md": 15,
       "titulo": "Golpe do Falso Médico/Hospital",
-      "publicos": ["pais", "idosos"],
+      "publicos": [
+        "pais",
+        "idosos"
+      ],
       "frases_golpista": [
         "Hospital São Lucas: seu filho deu entrada na emergência. Deposite R$ 2.500 via PIX para iniciar cirurgia.",
         "Sou da equipe médica. Paciente em estado grave — precisamos de adiantamento urgente para procedimento.",
@@ -188,7 +244,10 @@
       "golpe_id": "sextorsao",
       "ordem_md": 16,
       "titulo": "Golpe de Sextorsão",
-      "publicos": ["pais", "massa"],
+      "publicos": [
+        "pais",
+        "massa"
+      ],
       "frases_golpista": [
         "Tenho suas fotos. Pague R$ 500 via PIX ou envio pra todo mundo da sua família.",
         "Apaga depois de ver... se não fizer PIX até meia-noite, vou divulgar o vídeo.",
@@ -200,7 +259,10 @@
       "golpe_id": "link_malicioso",
       "ordem_md": 17,
       "titulo": "Golpe do Malware APK",
-      "publicos": ["massa", "pais"],
+      "publicos": [
+        "massa",
+        "pais"
+      ],
       "frases_golpista": [
         "Instale o app de segurança oficial pelo link — proteção contra golpes no WhatsApp.",
         "Atualização obrigatória do WhatsApp. Baixe o APK anexo para continuar usando.",
@@ -212,7 +274,10 @@
       "golpe_id": "link_malicioso",
       "ordem_md": 18,
       "titulo": "Golpe da Falsa Encomenda",
-      "publicos": ["massa", "pais"],
+      "publicos": [
+        "massa",
+        "pais"
+      ],
       "frases_golpista": [
         "Sua encomenda está retida na alfândega. Pague taxa de R$ 49,90 pelo link para liberar entrega.",
         "Correios: pacote aguardando pagamento. Clique para evitar devolução ao remetente.",
@@ -224,7 +289,10 @@
       "golpe_id": "pix_fantasma",
       "ordem_md": 19,
       "titulo": "Golpe da Falsa Cobrança Empresarial",
-      "publicos": ["empresarios", "escolas"],
+      "publicos": [
+        "empresarios",
+        "escolas"
+      ],
       "frases_golpista": [
         "Alteração de dados bancários da escola. A partir de hoje, pagamentos via novo PIX abaixo.",
         "Cobrança urgente CNPJ em aberto. Quite via PIX para evitar negativação do CNPJ.",
@@ -236,7 +304,11 @@
       "golpe_id": "falso_parente",
       "ordem_md": 20,
       "titulo": "Golpe com IA e Voz Clonada",
-      "publicos": ["pais", "idosos", "empresarios"],
+      "publicos": [
+        "pais",
+        "idosos",
+        "empresarios"
+      ],
       "frases_golpista": [
         "Mãe, sou eu. Troquei de número e preciso de PIX urgente — ouviu meu áudio?",
         "Chefe, sou o João. Estou em reunião, faça PIX pro fornecedor no número que vou mandar.",
@@ -248,11 +320,13 @@
       "golpe_id": "grooming",
       "ordem_md": 21,
       "titulo": "Grooming Romântico",
-      "publicos": ["pais", "escolas"],
+      "publicos": [
+        "pais",
+        "escolas"
+      ],
       "frases_golpista": [
         "Vc é muito especial... conversamos todo dia no segredo? Não conta pra ninguém 😉",
-        "Te achei linda no perfil. Podemos ser só nós dois? Manda uma foto sua?",
-        "Sinto que te conheço há anos. Preciso de ajuda financeira urgente — confia em mim?"
+        "Te achei linda no perfil. Podemos ser só nós dois? Manda uma foto sua?"
       ]
     },
     {
@@ -260,7 +334,10 @@
       "golpe_id": "pix_fantasma",
       "ordem_md": 22,
       "titulo": "Grooming com Falso Filho/Familiar",
-      "publicos": ["pais", "idosos"],
+      "publicos": [
+        "pais",
+        "idosos"
+      ],
       "frases_golpista": [
         "Mãe, troquei de número. Salva aí. Preciso de PIX urgente, depois te explico pessoalmente.",
         "Oi vó, sou eu o neto. Tô numa emergência e preciso que você faça um PIX agora.",
@@ -272,7 +349,9 @@
       "golpe_id": "link_malicioso",
       "ordem_md": 23,
       "titulo": "Link falso de cadastro de fornecedor",
-      "publicos": ["empresarios"],
+      "publicos": [
+        "empresarios"
+      ],
       "frases_golpista": [
         "Olá, sou do cadastro de fornecedores. Atualize seus dados pelo link urgente: bit.ly/cadastro-fornecedor",
         "Setor financeiro: confirme seu cadastro de fornecedor no link para continuar recebendo pagamentos.",
@@ -284,7 +363,9 @@
       "golpe_id": "link_malicioso",
       "ordem_md": 24,
       "titulo": "Phishing disfarçado de cliente no WhatsApp Business",
-      "publicos": ["empresarios"],
+      "publicos": [
+        "empresarios"
+      ],
       "frases_golpista": [
         "Oi, sou cliente da loja. Segue comprovante e link para confirmar pedido: bit.ly/pedido-cliente",
         "Cliente VIP: clique no link para liberar desconto exclusivo no seu WhatsApp Business.",
@@ -296,7 +377,9 @@
       "golpe_id": "link_malicioso",
       "ordem_md": 25,
       "titulo": "APK falso de segurança no celular comercial",
-      "publicos": ["empresarios"],
+      "publicos": [
+        "empresarios"
+      ],
       "frases_golpista": [
         "Instale o app de segurança oficial para proteger seu WhatsApp Business: bit.ly/app-seguro-b2b",
         "Atualização obrigatória do antivírus comercial — baixe pelo link anexo.",
@@ -308,7 +391,9 @@
       "golpe_id": "link_malicioso",
       "ordem_md": 26,
       "titulo": "Falsa encomenda/cobrança no WhatsApp Business",
-      "publicos": ["empresarios"],
+      "publicos": [
+        "empresarios"
+      ],
       "frases_golpista": [
         "Sua encomenda comercial está retida. Pague a taxa de despacho pelo link para liberar entrega.",
         "Correios empresarial: pacote aguardando — confirme taxa no link abaixo.",

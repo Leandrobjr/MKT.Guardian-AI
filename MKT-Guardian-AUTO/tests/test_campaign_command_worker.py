@@ -23,6 +23,7 @@ class FakeBridge:
         self.recovered = []
         self.creation_requests = []
         self.creation_completed = []
+        self.creation_progress = []
 
     def list_pending_commands(self, _limit):
         return self.commands
@@ -43,6 +44,9 @@ class FakeBridge:
 
     def complete_campaign_request(self, request_id, **kwargs):
         self.creation_completed.append((request_id, kwargs))
+
+    def update_campaign_request_progress(self, request_id, **kwargs):
+        self.creation_progress.append((request_id, kwargs))
 
     def get_campaign(self, _campaign_id):
         return self.campaign
@@ -194,13 +198,16 @@ class TestCampaignCommandWorker(unittest.TestCase):
                 "aprovacao_desktop": True,
             },
         }
+        self.bridge.campaign = {"status": "AGUARDANDO_APROVACAO_FINAL"}
         with patch("campaign_orchestrator.CampaignOrchestrator") as orchestrator:
             result = worker.process_campaign_request(request, dry_run=False)
 
         self.assertTrue(result["ok"])
-        orchestrator.return_value.execute_automated_pipeline.assert_called_once_with(
-            config=request["config"]
-        )
+        call = orchestrator.return_value.execute_automated_pipeline.call_args
+        self.assertIs(call.kwargs["config"], request["config"])
+        self.assertTrue(callable(call.kwargs["progress_callback"]))
+        self.assertTrue(request["config"]["_campaign_id"].startswith("camp_"))
+        self.assertEqual(self.bridge.creation_progress[0][1]["stage"], "INICIANDO")
         self.assertEqual(self.bridge.creation_completed[0][0], "request-1")
         self.assertTrue(self.bridge.creation_completed[0][1]["success"])
 
@@ -221,7 +228,31 @@ class TestCampaignCommandWorker(unittest.TestCase):
         self.assertEqual(self.bridge.completed[0][1]["success"], True)
         self.assertEqual(self.catalog.get("camp_worker")["status"], "PUBLICADA")
 
-    def test_bloqueia_publicacao_duplicada(self):
+    def test_permite_republicacao(self):
+        config = {
+            "_campaign_id": "camp_worker",
+            "publico_slug": "pais",
+            "golpe_id": "falso_parente",
+            "canal": "Meta Instagram",
+            "midia": "Reels",
+            "preset_midia": {"preset_id": "meta_reels"},
+        }
+        creative = {
+            "gancho_atencao_inicial": "ALERTA",
+            "desenvolvimento_copy": "Nao clique.",
+            "legenda": "Alerta.",
+        }
+        assets = {
+            "commercial_video_file": self.asset,
+            "qa_evidence": {
+                "multimodal_available": True,
+                "multimodal_passed": True,
+                "overall_score": 9,
+                "model": "fake",
+            },
+        }
+        self.catalog.update("camp_worker", "PUBLICANDO", config, creative, assets, actor="human")
+        self.catalog.update("camp_worker", "PUBLICADA", config, creative, assets, actor="human")
         self.bridge.campaign = {**self.remote, "status": "PUBLICADA"}
         worker = CampaignCommandWorker(
             self.tmp,
@@ -232,10 +263,10 @@ class TestCampaignCommandWorker(unittest.TestCase):
 
         result = worker.run_once(dry_run=False)
 
-        self.assertFalse(result[0]["ok"])
-        self.assertIn("duplicada", result[0]["error"])
-        self.assertEqual(self.bridge.completed[0][1]["success"], False)
-        self.assertEqual(self.bridge.updates, [])
+        self.assertTrue(result[0]["ok"])
+        self.assertEqual([item[1] for item in self.bridge.updates], ["PUBLICANDO", "PUBLICADA"])
+        self.assertEqual(self.bridge.completed[0][1]["success"], True)
+        self.assertEqual(self.catalog.get("camp_worker")["status"], "PUBLICADA")
 
     def test_tiktok_continua_manual(self):
         self.bridge.campaign = {**self.remote, "canal": "TikTok"}

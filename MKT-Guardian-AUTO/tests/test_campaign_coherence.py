@@ -7,7 +7,10 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from campaign_coherence import (
+    align_grooming_headline_gender,
     align_headline_gender_with_roteiro,
+    infer_grooming_minor_gender,
+    is_grooming_headline_gender_coherent,
     infer_recipient_gender,
     is_ambiguous_pix_headline,
     is_coherent,
@@ -45,6 +48,31 @@ class TestCampaignCoherence(unittest.TestCase):
                 "Seu Carlos recebeu uma mensagem da falsa central bancária.",
             ),
             headline,
+        )
+
+
+    def test_grooming_alinha_filha_sem_confundir_com_seu_rafael(self):
+        roteiro = (
+            "Um estranho elogiou a filha de Seu Rafael no chat do WhatsApp "
+            "e pediu foto."
+        )
+        original = "SEU FILHO RECEBEU 'OI SUMIDO' DE N\u00daMERO DESCONHECIDO."
+        self.assertEqual(infer_grooming_minor_gender(roteiro), "feminino")
+        self.assertFalse(
+            is_grooming_headline_gender_coherent(original, roteiro)
+        )
+        self.assertEqual(
+            align_grooming_headline_gender(original, roteiro),
+            "SUA FILHA RECEBEU 'OI, SUMIDA' DE UM N\u00daMERO DESCONHECIDO.",
+        )
+
+    def test_grooming_alinha_filho_quando_roteiro_e_masculino(self):
+        roteiro = "Um estranho chamou o filho de Dona Carla no privado."
+        self.assertEqual(
+            align_grooming_headline_gender(
+                "SUA FILHA RECEBEU 'OI SUMIDA'", roteiro
+            ),
+            "SEU FILHO RECEBEU 'OI, SUMIDO'",
         )
 
     def test_incoherent_cadastro_vs_brinde(self):

@@ -37,7 +37,10 @@ from campaign_coherence import (
     describe_protagonist,
     format_nexo_prompt_block,
     infer_protagonist_gender,
+    align_grooming_headline_gender,
     align_headline_gender_with_roteiro,
+    infer_grooming_minor_gender,
+    is_grooming_headline_gender_coherent,
     is_coherent_for_campaign,
     is_coherent,
     is_gender_coherent,
@@ -123,7 +126,7 @@ class CampaignOrchestrator:
         self.memory = AgentMemory(self.BASE_DIR)
         self.history = CampaignHistory(self.BASE_DIR)
         self.catalog = CampaignCatalog(self.BASE_DIR)
-        self.headline_rotator = HeadlineRotator(self.BASE_DIR, self.history)
+        self.headline_rotator = HeadlineRotator(self.BASE_DIR, self.history, self.memory)
         self.visual_variety = VisualVarietyEngine(self.BASE_DIR, self.history)
         self.scam_library = ScamLibrary(self.BASE_DIR, self.history)
         self.contract_catalog = CampaignContractCatalog(self.BASE_DIR)
@@ -467,6 +470,42 @@ class CampaignOrchestrator:
             print(
                 "📌 Headline alinhada ao gênero do protagonista identificado no roteiro."
             )
+
+        is_grooming = (
+            contract.get("canonical_type_id") == "grooming"
+            or (config or {}).get("golpe_id") == "grooming"
+            or campaign_ctx.get("golpe_id") == "grooming"
+        )
+        if is_grooming:
+            roteiro = str(creative_data.get("desenvolvimento_copy") or "")
+            card_message = str(creative_data.get("texto_card_notificacao") or "")
+            corrected_headline = align_grooming_headline_gender(
+                headline, roteiro, card_message
+            )
+            awkward = bool(
+                re.match(r"^\s*GRUPO\s+N.O\s*:", corrected_headline, re.IGNORECASE)
+            )
+            if awkward:
+                minor_gender = infer_grooming_minor_gender(
+                    roteiro, card_message
+                )
+                child = "SUA FILHA" if minor_gender == "feminino" else "SEU FILHO"
+                corrected_headline = (
+                    f"ESTRANHO CHAMOU {child} NO PRIVADO \u2014 N\u00c3O NO GRUPO"
+                )
+            if corrected_headline != headline:
+                creative_data["gancho_atencao_inicial"] = corrected_headline
+                creative_data["headline_escolhida"] = corrected_headline
+                headline = corrected_headline
+                print(
+                    "Headline de grooming corrigida para o genero do menor no roteiro."
+                )
+            if not is_grooming_headline_gender_coherent(
+                headline, roteiro, card_message
+            ):
+                raise CampaignContractError(
+                    "Genero da headline diverge do menor descrito no roteiro."
+                )
 
         if contract.get("mecanismo") == "transferencia_pix_autorizada":
             canonical_type_id = contract.get("canonical_type_id")
@@ -1829,6 +1868,7 @@ class CampaignOrchestrator:
             golpe,
             basename,
             f"qa_automatica:{motivos}"[:240],
+            headline=creative_data.get("gancho_atencao_inicial", ""),
         )
         print("❌ Criativo bloqueado pela QA automática; não será aprovado/publicado.")
         if self.telegram:
@@ -2012,6 +2052,7 @@ class CampaignOrchestrator:
                     config.get("golpe_id", ""),
                     self._story_job_id(config, revisao, story_attempt),
                     acao.get("motivo", acao["action"]),
+                    headline=creative_data.get("gancho_atencao_inicial", ""),
                 )
                 return False, None
 
@@ -2219,7 +2260,12 @@ class CampaignOrchestrator:
             "postar_instagram": fluxo["postar_instagram"],
         }
 
-    def execute_automated_pipeline(self, config: dict | None = None, telegram_override=None):
+    def execute_automated_pipeline(
+        self,
+        config: dict | None = None,
+        telegram_override=None,
+        progress_callback=None,
+    ):
         if config is None:
             config = self.show_interactive_menu()
 
@@ -2254,6 +2300,16 @@ class CampaignOrchestrator:
         config["preset_metadata"] = channel_validation.metadata
         config["_channel_metadata"] = channel_validation.metadata
         campaign_id = self.catalog.create(config)
+
+        def notify_progress(stage: str, message: str) -> None:
+            if not callable(progress_callback):
+                return
+            try:
+                progress_callback(stage, message)
+            except Exception as exc:
+                print(f"Queue progress update failed: {exc}")
+
+        notify_progress("ROTEIRO", "Criando roteiro e copy da campanha.")
         print(f"🗂️ Campaign ID: {campaign_id}")
 
         print(f"🚀 [MKT GUARDIAN AI - ENGINE ORQUESTRAÇÃO v{ORCHESTRATOR_VERSION}] Iniciando Esteira...")
@@ -2418,6 +2474,7 @@ class CampaignOrchestrator:
                         actor="human",
                     )
                     return
+                notify_progress("MIDIA", "Gerando audio, imagem e video.")
                 assets_resultado = self.media_factory.generate_campaign_assets(
                     creative_data,
                     visual_auditor=self.visual_quality_auditor,
@@ -2433,6 +2490,7 @@ class CampaignOrchestrator:
                     revision=revisao,
                 )
 
+            notify_progress("QA", "Validando qualidade e coerencia do criativo.")
             audit = self._audit_assets_before_approval(
                 creative_data, config, assets_resultado
             )
@@ -2453,6 +2511,7 @@ class CampaignOrchestrator:
                 qa_feedback = "; ".join(
                     issue.message for issue in audit.blocking[:3]
                 )
+                notify_progress("CORRECAO_QA", f"Corrigindo a etapa {stage} apos a validacao automatica.")
                 print(f"🔧 QA direciona correção para: {stage}")
                 self.memory.registrar_correcao(
                     config.get("publico_slug", ""),
@@ -2533,6 +2592,10 @@ class CampaignOrchestrator:
                 aprovado = True
                 break
 
+            notify_progress(
+                "AGUARDANDO_APROVACAO_HUMANA",
+                "Campanha pronta; aguardando sua aprovacao, ajuste ou rejeicao.",
+            )
             self._catalog_update(
                 campaign_id,
                 "AGUARDANDO_APROVACAO_FINAL",
@@ -2778,6 +2841,7 @@ class CampaignOrchestrator:
                 config.get("golpe_id", ""),
                 assets_resultado.get("basename", ""),
                 motivo,
+                headline=creative_data.get("gancho_atencao_inicial", ""),
             )
             self._catalog_update(
                 campaign_id,

@@ -8,6 +8,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from campaign_coherence import is_grooming_headline_gender_coherent
+
 
 CAMPAIGN_STATUSES = (
     "GERANDO",
@@ -138,7 +140,7 @@ class CampaignCatalog:
             "golpe": _safe_text(config.get("golpe_id") or config.get("golpe")),
             "canal": _safe_text(config.get("canal")),
             "midia": _safe_text(config.get("midia") or creative_data.get("tipo_midia_selecionada")),
-            "asset_path": self._asset_path(assets, config),
+            "asset_path": self._asset_path(assets, config) or _safe_text(previous.get("asset_path")),
             "base_asset_path": _safe_text(
                 assets.get("base_image_file") or previous.get("base_asset_path"),
                 1000,
@@ -165,6 +167,19 @@ class CampaignCatalog:
             "headline": _safe_text(creative_data.get("gancho_atencao_inicial"), 500),
             "revisao": int(revision if revision is not None else config.get("_revision", 0)),
             "ator": _safe_text(actor, 120),
+            "narration": {
+                "script": _safe_text(
+                    assets.get("narration_script")
+                    or (previous.get("narration") or {}).get("script"),
+                    4000,
+                ),
+                "audio_regenerated": bool(assets.get("audio_regenerated")),
+            },
+            "media_generation": {
+                "mode": _safe_text(assets.get("video_generation_mode"), 80),
+                "fallback_reason": _safe_text(assets.get("video_fallback_reason"), 500),
+                "requested_video": "video" in _safe_text(config.get("midia")).casefold().replace("?", "i"),
+            },
             "qa": {
                 "multimodal_available": bool(qa_evidence.get("multimodal_available")),
                 "multimodal_passed": bool(qa_evidence.get("multimodal_passed")),
@@ -200,21 +215,53 @@ class CampaignCatalog:
     ) -> dict[str, Any]:
         current = self._current(campaign_id)
         if current and status in _PUBLISHING_STATUSES:
-            if current.get("status") == "PUBLICADA":
-                raise ValueError("Publicação duplicada bloqueada pelo catálogo.")
-            if status == "PUBLICANDO" and current.get("status") not in _ALLOWED_PUBLISH_SOURCES:
+            allowed_sources = _ALLOWED_PUBLISH_SOURCES | {"PUBLICADA", "PUBLICANDO"}
+            if status == "PUBLICANDO" and current.get("status") not in allowed_sources:
                 raise ValueError(
-                    f"Campanha não está pronta para publicação: {current.get('status')}"
+                    f"Campanha n?o est? pronta para publica??o: {current.get('status')}"
                 )
-            if status == "PUBLICADA" and current.get("status") != "PUBLICANDO":
+            if status == "PUBLICADA" and current.get("status") not in {"PUBLICANDO", "PUBLICADA", "APROVADA"}:
                 raise ValueError(
-                    "Campanha precisa estar em PUBLICANDO antes de PUBLICADA."
+                    "Campanha precisa estar aprovada ou em publica??o antes de PUBLICADA."
+                )
+        creative = creative_data or {}
+        golpe = _safe_text(
+            config.get("golpe_id")
+            or config.get("golpe")
+            or (current or {}).get("golpe")
+        )
+        editorial_passthrough = status in {
+            "APROVADA",
+            "REJEITADA",
+            "PUBLICANDO",
+            "PUBLICADA",
+            "ERRO_PUBLICACAO",
+        }
+        if golpe == "grooming" and not editorial_passthrough:
+            headline = _safe_text(
+                creative.get("gancho_atencao_inicial")
+                or (current or {}).get("headline"),
+                500,
+            )
+            roteiro = _safe_text(
+                creative.get("desenvolvimento_copy")
+                or (current or {}).get("roteiro"),
+                4000,
+            )
+            card_message = _safe_text(
+                creative.get("texto_card_notificacao"), 1000
+            )
+            if headline and roteiro and not is_grooming_headline_gender_coherent(
+                headline, roteiro, card_message
+            ):
+                raise ValueError(
+                    "Campanha bloqueada: genero da headline diverge do menor no roteiro."
                 )
         record = self._record(
             campaign_id,
             status,
             config,
-            creative_data or {},
+            creative,
             assets or {},
             current=current,
             revision=revision,
@@ -248,9 +295,10 @@ class CampaignCatalog:
         current = self.get(campaign_id)
         return bool(
             current
-            and current.get("status") == "APROVADA"
+            and current.get("status") in {"APROVADA", "PUBLICADA"}
             and (
                 bool(current.get("aprovado_por"))
                 or current.get("ator") == "human"
+                or bool(current.get("data_aprovacao"))
             )
         )

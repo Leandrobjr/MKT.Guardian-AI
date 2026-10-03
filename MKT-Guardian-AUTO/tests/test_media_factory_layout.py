@@ -28,6 +28,11 @@ class TestMediaFactoryLayout(unittest.TestCase):
 
         self.assertGreaterEqual(headline_y, logo_y + logo_size + 16)
 
+    def test_override_numerico_nulo_usa_padrao(self):
+        self.assertEqual(MediaFactory._positive_int_or_default(None, 22), 22)
+        self.assertEqual(MediaFactory._positive_int_or_default("", 18), 18)
+        self.assertEqual(MediaFactory._positive_int_or_default("20", 18), 20)
+
     def test_feed_quadrado_preserva_tamanho_de_fonte(self):
         factory = MediaFactory.__new__(MediaFactory)
         factory.canvas_width = 1080

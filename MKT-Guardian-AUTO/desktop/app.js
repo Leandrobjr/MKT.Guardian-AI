@@ -4,6 +4,10 @@ const state = {
   supabase: null,
   session: null,
   refreshTimer: null,
+  refreshInFlight: false,
+  campaignSignature: "",
+  pendingCampaigns: null,
+  recoveryMode: false,
 };
 
 const configPanel = document.querySelector("#config-panel");
@@ -14,14 +18,27 @@ const message = document.querySelector("#message");
 const campaignList = document.querySelector("#campaign-list");
 const emptyState = document.querySelector("#empty-state");
 const commandList = document.querySelector("#command-list");
+const creationRequestList = document.querySelector("#creation-request-list");
 const sessionLabel = document.querySelector("#session-label");
 const logoutButton = document.querySelector("#logout-button");
 const resetConfigButton = document.querySelector("#reset-config-button");
+const forgotPasswordButton = document.querySelector("#forgot-password-button");
 const statusFilter = document.querySelector("#status-filter");
 const creationForm = document.querySelector("#new-campaign-form");
+const passwordResetPanel = document.querySelector("#password-reset-panel");
+const passwordResetForm = document.querySelector("#password-reset-form");
+const decisionDialog = document.querySelector("#decision-dialog");
+const decisionDialogTitle = document.querySelector("#decision-dialog-title");
+const decisionDialogHelp = document.querySelector("#decision-dialog-help");
+const decisionDialogInput = document.querySelector("#decision-dialog-input");
+const decisionDialogError = document.querySelector("#decision-dialog-error");
+const decisionDialogCancel = document.querySelector("#decision-dialog-cancel");
+const decisionDialogConfirm = document.querySelector("#decision-dialog-confirm");
+let decisionDialogResolver = null;
 
 const PUBLISHABLE_STATUSES = new Set([
   "APROVADA",
+  "PUBLICADA",
 ]);
 const EDITORIAL_STATUS = "AGUARDANDO_APROVACAO_FINAL";
 
@@ -103,11 +120,13 @@ function validatePublishableKey(value) {
 function setAuthenticatedView(session) {
   state.session = session;
   const authenticated = Boolean(session);
+  const recovering = state.recoveryMode;
   configPanel.classList.toggle("hidden", authenticated || Boolean(state.supabase));
-  loginPanel.classList.toggle("hidden", !state.supabase || authenticated);
-  dashboard.classList.toggle("hidden", !authenticated);
-  commandsPanel.classList.toggle("hidden", !authenticated);
-  logoutButton.classList.toggle("hidden", !authenticated);
+  loginPanel.classList.toggle("hidden", !state.supabase || authenticated || recovering);
+  passwordResetPanel.classList.toggle("hidden", !recovering);
+  dashboard.classList.toggle("hidden", !authenticated || recovering);
+  commandsPanel.classList.toggle("hidden", !authenticated || recovering);
+  logoutButton.classList.toggle("hidden", !authenticated || recovering);
   sessionLabel.textContent = authenticated
     ? session.user.email || "Autenticado"
     : state.supabase
@@ -115,12 +134,42 @@ function setAuthenticatedView(session) {
       : "Desconectado";
 }
 
+function isPasswordRecoveryUrl() {
+  const query = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  return query.get("type") === "recovery" || hash.get("type") === "recovery";
+}
+
+function initializeSupabase(url, key) {
+  state.recoveryMode = isPasswordRecoveryUrl();
+  state.supabase = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: true },
+  });
+  state.supabase.auth.onAuthStateChange((eventName, session) => {
+    if (eventName === "PASSWORD_RECOVERY") {
+      state.recoveryMode = true;
+      stopRefresh();
+      setAuthenticatedView(session);
+      return;
+    }
+    if (eventName === "SIGNED_OUT" || !session) {
+      if (eventName === "SIGNED_OUT") state.recoveryMode = false;
+      stopRefresh();
+    }
+    setAuthenticatedView(session);
+    if (session && !state.recoveryMode) {
+      startRefresh();
+    }
+  });
+  setAuthenticatedView(null);
+}
+
 async function connectSupabase(event) {
   event.preventDefault();
   const url = document.querySelector("#supabase-url").value.trim();
   const key = document.querySelector("#publishable-key").value.trim();
   if (!validateSupabaseUrl(url)) {
-    showPanelMessage("config-message", "Informe uma URL HTTPS válida do Supabase.", "error");
+    showPanelMessage("config-message", "Informe uma URL HTTPS v\u00e1lida do Supabase.", "error");
     return;
   }
   const keyError = validatePublishableKey(key);
@@ -128,18 +177,40 @@ async function connectSupabase(event) {
     showPanelMessage("config-message", keyError, "error");
     return;
   }
-  state.supabase = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: true },
-  });
-  state.supabase.auth.onAuthStateChange((eventName, session) => {
-    if (eventName === "SIGNED_OUT") {
-      stopRefresh();
-    }
-    setAuthenticatedView(session);
-    if (session) void refreshData();
-  });
-  setAuthenticatedView(null);
-  showPanelMessage("config-message", "Supabase conectado. Faça login para continuar.", "success");
+  initializeSupabase(url, key);
+  showPanelMessage("config-message", "Supabase conectado. Fa\u00e7a login para continuar.", "success");
+}
+
+async function requestPasswordReset() {
+  if (!state.supabase) return;
+  const email = document.querySelector("#email").value.trim();
+  if (!email) {
+    showPanelMessage("password-recovery-message", "Digite seu e-mail acima e clique novamente em Esqueci minha senha.", "error");
+    document.querySelector("#email").focus();
+    return;
+  }
+  forgotPasswordButton.disabled = true;
+  forgotPasswordButton.textContent = "Enviando...";
+  showPanelMessage("password-recovery-message", "Solicitando o e-mail de recupera??o. Aguarde...", "");
+  try {
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    const { error } = await state.supabase.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+    showPanelMessage(
+      "password-recovery-message",
+      "Link de recupera\u00e7\u00e3o enviado! Acesse sua caixa de entrada. Abra somente o e-mail mais recente e clique em Redefinir Senha.",
+      "success",
+    );
+  } catch (error) {
+    showPanelMessage(
+      "password-recovery-message",
+      errorText(error, "N\u00e3o foi poss\u00edvel enviar o e-mail de recupera\u00e7\u00e3o. Tente novamente em alguns minutos."),
+      "error",
+    );
+  } finally {
+    forgotPasswordButton.disabled = false;
+    forgotPasswordButton.textContent = "Esqueci minha senha";
+  }
 }
 
 async function signIn(event) {
@@ -182,13 +253,51 @@ async function signIn(event) {
 async function signOut() {
   if (!state.supabase) return;
   const { error } = await state.supabase.auth.signOut();
-  if (error) showMessage(`Não foi possível sair: ${errorText(error, "erro de sessão")}`, "error");
+  if (error) showMessage(`N\u00e3o foi poss\u00edvel sair: ${errorText(error, "erro de sess\u00e3o")}`, "error");
+}
+
+async function updatePassword(event) {
+  event.preventDefault();
+  if (!state.supabase || !state.recoveryMode) return;
+  const submitButton = passwordResetForm.querySelector("button[type=submit]");
+  const password = document.querySelector("#new-password").value;
+  const confirmation = document.querySelector("#confirm-password").value;
+  if (password.length < 8) {
+    showPanelMessage("password-reset-message", "A senha deve ter pelo menos 8 caracteres.", "error");
+    return;
+  }
+  if (password !== confirmation) {
+    showPanelMessage("password-reset-message", "As senhas n\u00e3o s\u00e3o iguais.", "error");
+    return;
+  }
+  submitButton.disabled = true;
+  submitButton.textContent = "Salvando...";
+  showPanelMessage("password-reset-message", "Atualizando sua senha...", "");
+  try {
+    const { error } = await state.supabase.auth.updateUser({ password });
+    if (error) throw error;
+    passwordResetForm.reset();
+    state.recoveryMode = false;
+    await state.supabase.auth.signOut();
+    setAuthenticatedView(null);
+    showPanelMessage("auth-message", "Senha atualizada. Entre com a nova senha.", "success");
+  } catch (error) {
+    showPanelMessage(
+      "password-reset-message",
+      errorText(error, "N\u00e3o foi poss\u00edvel atualizar a senha."),
+      "error",
+    );
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Salvar nova senha";
+  }
 }
 
 function resetConfiguration() {
   stopRefresh();
   state.supabase = null;
   state.session = null;
+  state.recoveryMode = false;
   document.querySelector("#publishable-key").value = "";
   document.querySelector("#password").value = "";
   setAuthenticatedView(null);
@@ -206,14 +315,18 @@ async function loadCampaigns() {
     .select(
       "campaign_id,version,status,publico,golpe,canal,midia,basename," +
       "storage_bucket,storage_path,legenda,roteiro,preset,metadata,plataforma," +
-      "id_retornado,mensagem_erro,data_criacao,data_aprovacao,data_publicacao,atualizado_em",
+      "id_retornado,mensagem_erro,aprovado_por,data_criacao,data_aprovacao,data_publicacao,atualizado_em",
     )
-    .order("atualizado_em", { ascending: false })
+    .order("data_criacao", { ascending: false })
     .limit(50);
   if (status) query = query.eq("status", status);
   const { data, error } = await query;
   if (error) throw error;
-  return data || [];
+  return (data || []).slice().sort((left, right) => {
+    const created = String(right.data_criacao || "").localeCompare(String(left.data_criacao || ""));
+    if (created) return created;
+    return String(right.atualizado_em || "").localeCompare(String(left.atualizado_em || ""));
+  });
 }
 
 async function loadCommands() {
@@ -224,6 +337,76 @@ async function loadCommands() {
     .limit(20);
   if (error) throw error;
   return data || [];
+}
+
+async function loadCreationRequests() {
+  const { data, error } = await state.supabase
+    .from("mkt_campaign_creation_requests")
+    .select("id,status,config,result,error_message,created_at,claimed_at,completed_at")
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) throw error;
+  return data || [];
+}
+
+function creationStatusText(status) {
+  return {
+    PENDING: "Na fila",
+    CLAIMED: "Gerando",
+    SUCCEEDED: "Pronta para revisão",
+    FAILED: "Falhou",
+    CANCELLED: "Cancelada",
+  }[status] || status || "Desconhecido";
+}
+
+function renderCreationRequests(requests) {
+  creationRequestList.replaceChildren();
+  if (!requests.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "Nenhuma solicitação recente.";
+    creationRequestList.append(empty);
+    return;
+  }
+  for (const request of requests) {
+    const row = document.createElement("article");
+    row.className = "creation-request-row";
+    const heading = document.createElement("div");
+    heading.className = "creation-request-heading";
+    const title = document.createElement("strong");
+    title.textContent = creationStatusText(request.status);
+    const status = document.createElement("span");
+    status.className = `status-pill request-${String(request.status || "").toLowerCase()}`;
+    status.textContent = request.status || "—";
+    heading.append(title, status);
+
+    const details = document.createElement("p");
+    details.className = "creation-request-details";
+    const campaignId = String(request.result?.campaign_id || "").trim();
+    const campaignText = campaignId ? ` - campanha ${campaignId}` : "";
+    const requestConfig = request.config || {};
+    const requestSummary = [requestConfig.publico_slug, requestConfig.golpe_id, requestConfig.midia]
+      .filter(Boolean)
+      .join(" \u00b7 ");
+    details.textContent = `Solicita\u00e7\u00e3o ${request.id}${campaignText} - criada em ${formatDate(request.created_at)}${requestSummary ? ` ? ${requestSummary}` : ""}`;
+
+    const explanation = document.createElement("p");
+    explanation.className = "creation-request-explanation";
+    if (request.status === "FAILED") {
+      explanation.textContent = request.error_message || "O worker não conseguiu concluir a geração.";
+    } else if (request.status === "SUCCEEDED") {
+      explanation.textContent =
+        "Geração concluída. Verifique a campanha na lista abaixo e faça a aprovação editorial.";
+    } else if (request.status === "CLAIMED") {
+      explanation.textContent = request.result?.message || "O worker Linux est\u00e1 processando a solicita\u00e7\u00e3o.";
+    } else if (request.status === "PENDING") {
+      explanation.textContent = "Aguardando o worker Linux iniciar o processamento.";
+    } else {
+      explanation.textContent = "A solicitação não será processada.";
+    }
+    row.append(heading, details, explanation);
+    creationRequestList.append(row);
+  }
 }
 
 async function requestCampaignCreation(event) {
@@ -247,8 +430,11 @@ async function requestCampaignCreation(event) {
     );
     return;
   }
+  const republish = campaign.status === "PUBLICADA";
   const confirmed = window.confirm(
-    "Confirma a criação desta campanha? Ela será gerada localmente e aguardará aprovação humana.",
+    republish
+      ? `Confirma a republicacao da campanha ${campaign.campaign_id} no Instagram?`
+      : `Confirma a publicacao da campanha ${campaign.campaign_id} no Instagram?`,
   );
   if (!confirmed) return;
   const mediaLabels = {
@@ -301,7 +487,10 @@ async function requestCampaignCreation(event) {
       "success",
     );
     creationForm.reset();
-    await refreshData();
+    const creationRequests = await loadCreationRequests();
+    renderCreationRequests(creationRequests);
+    showPanelMessage("creation-queue-message", "Solicita\u00e7\u00e3o registrada e acompanhamento atualizado.", "success");
+    void refreshData();
   } catch (error) {
     showPanelMessage(
       "creation-message",
@@ -321,7 +510,7 @@ async function createPreview(assetFrame, campaign) {
     placeholder.className = "asset-placeholder";
     placeholder.textContent = "Asset ainda não disponível.";
     assetFrame.append(placeholder);
-    return;
+    return "";
   }
   const { data, error } = await state.supabase.storage
     .from(campaign.storage_bucket || "mkt-campaign-assets")
@@ -331,7 +520,7 @@ async function createPreview(assetFrame, campaign) {
     placeholder.className = "asset-placeholder";
     placeholder.textContent = "Não foi possível carregar a prévia.";
     assetFrame.append(placeholder);
-    return;
+    return "";
   }
   const url = new URL(data.signedUrl);
   if (url.protocol !== "https:") {
@@ -344,8 +533,10 @@ async function createPreview(assetFrame, campaign) {
   if (isVideo) {
     media.controls = true;
     media.preload = "metadata";
+    media.addEventListener("ended", flushPendingCampaigns);
   }
   assetFrame.append(media);
+  return url.href;
 }
 
 function addMetaItem(container, label, value) {
@@ -356,16 +547,104 @@ function addMetaItem(container, label, value) {
   container.append(term, description);
 }
 
+function campaignStatusText(status) {
+  return {
+    GERANDO: "Gerando",
+    PRODUZIDA: "Em valida\u00e7\u00e3o autom\u00e1tica",
+    AGUARDANDO_APROVACAO_FINAL: "Aguardando sua aprova\u00e7\u00e3o",
+    AJUSTE_SOLICITADO: "Ajuste solicitado",
+    APROVADA: "Aprovada por voc\u00ea",
+    REJEITADA: "Rejeitada",
+    PUBLICADA: "Publicada",
+    ERRO_PUBLICACAO: "Erro de publica\u00e7\u00e3o",
+  }[status] || status || "Desconhecido";
+}
+
+function isTikTokCampaign(campaign) {
+  return String(campaign.canal || "").toLowerCase().includes("tiktok");
+}
+
+function isApprovedForPublication(campaign) {
+  return PUBLISHABLE_STATUSES.has(campaign.status);
+}
+
+function canExportTikTok(campaign) {
+  return isApprovedForPublication(campaign) && isTikTokCampaign(campaign);
+}
+
 function canRequestPublication(campaign) {
-  return (
-    PUBLISHABLE_STATUSES.has(campaign.status) &&
-    Boolean(campaign.aprovado_por) &&
-    !String(campaign.canal || "").toLowerCase().includes("tiktok")
-  );
+  return isApprovedForPublication(campaign) && !isTikTokCampaign(campaign);
 }
 
 function canReviewCampaign(campaign) {
   return campaign.status === EDITORIAL_STATUS;
+}
+
+function closeDecisionDialog(value) {
+  decisionDialog.classList.add("hidden");
+  const resolve = decisionDialogResolver;
+  decisionDialogResolver = null;
+  decisionDialogInput.value = "";
+  decisionDialogError.textContent = "";
+  decisionDialogError.classList.add("hidden");
+  if (resolve) resolve(value);
+}
+
+function openDecisionDialog(action) {
+  const rejecting = action === "REJECT";
+  decisionDialogTitle.textContent = rejecting ? "Informe o motivo da rejei\u00e7\u00e3o" : "Descreva o ajuste necess\u00e1rio";
+  decisionDialogHelp.textContent = rejecting
+    ? "Explique por que a campanha foi rejeitada. Esse motivo ficar\u00e1 registrado no hist\u00f3rico."
+    : "Descreva o ajuste que dever\u00e1 ser aplicado \u00e0 campanha.";
+  decisionDialogInput.placeholder = rejecting ? "Ex.: headline sem rela\u00e7\u00e3o com o tema..." : "Digite o ajuste necess\u00e1rio...";
+  decisionDialogConfirm.textContent = rejecting ? "Confirmar rejei\u00e7\u00e3o" : "Enviar ajuste";
+  decisionDialog.classList.remove("hidden");
+  window.setTimeout(() => decisionDialogInput.focus(), 0);
+  return new Promise((resolve) => {
+    decisionDialogResolver = resolve;
+  });
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+async function refreshAfterEditorialDecision() {
+  state.pendingCampaigns = null;
+  await refreshData({ forceCampaigns: true });
+}
+
+async function waitForEditorialCommand(commandId, action) {
+  const successMessages = {
+    APPROVE: "Campanha aprovada com sucesso.",
+    REJECT: "Campanha rejeitada com sucesso.",
+    REQUEST_REVISION: "Solicita??o de ajuste enviada para processamento.",
+  };
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await wait(1500);
+    const { data, error } = await state.supabase
+      .from("mkt_campaign_commands")
+      .select("id,status,result")
+      .eq("id", commandId)
+      .single();
+    if (error) throw error;
+    if (data.status === "SUCCEEDED") {
+      if (action === "APPROVE" && statusFilter.value === EDITORIAL_STATUS) {
+        statusFilter.value = "";
+      }
+      await refreshAfterEditorialDecision();
+      showMessage(successMessages[action] || "Decis?o conclu?da com sucesso.", "success");
+      return true;
+    }
+    if (data.status === "FAILED") {
+      throw new Error(data.result?.error || "O worker n?o conseguiu concluir a decis?o.");
+    }
+  }
+  showMessage(
+    "Decis?o registrada e ainda em processamento. O status ser? atualizado automaticamente.",
+    "success",
+  );
+  return false;
 }
 
 async function requestEditorialDecision(campaign, action, button) {
@@ -398,24 +677,58 @@ async function requestEditorialDecision(campaign, action, button) {
     if (userError || !userData?.user?.id) {
       throw userError || new Error("Sessão autenticada não encontrada.");
     }
-    const { error } = await state.supabase.from("mkt_campaign_commands").insert({
-      campaign_id: campaign.campaign_id,
-      action,
-      requested_by: userData.user.id,
-      payload: {
-        confirmed: true,
-        confirmed_at: new Date().toISOString(),
-        version: campaign.version,
-        feedback,
-      },
-    });
-    if (error) {
-      throw new Error("Já existe uma decisão pendente ou a campanha não está acessível.");
+    const { data: command, error } = await state.supabase
+      .from("mkt_campaign_commands")
+      .insert({
+        campaign_id: campaign.campaign_id,
+        action,
+        requested_by: userData.user.id,
+        payload: {
+          confirmed: true,
+          confirmed_at: new Date().toISOString(),
+          version: campaign.version,
+          feedback,
+        },
+      })
+      .select("id")
+      .single();
+    if (error || !command?.id) {
+      throw new Error("J? existe uma decis?o pendente ou a campanha n?o est? acess?vel.");
     }
-    showMessage("Decisão registrada. O worker Linux atualizará o status.", "success");
-    await refreshData();
+    showMessage("Aprova\u00e7\u00e3o enviada. Confirmando o novo status...", "success");
+    await waitForEditorialCommand(command.id, action);
   } catch (error) {
     showMessage(errorText(error, "Não foi possível registrar a decisão."), "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function exportTikTokAsset(campaign, button) {
+  button.disabled = true;
+  try {
+    const storagePath = campaign.storage_path;
+    if (!storagePath) {
+      showMessage("Esta campanha ainda n\u00e3o tem arquivo para exportar.", "error");
+      return;
+    }
+    const { data, error } = await state.supabase.storage
+      .from(campaign.storage_bucket || "mkt-campaign-assets")
+      .createSignedUrl(storagePath, 300);
+    if (error || !data?.signedUrl) {
+      throw new Error("N\u00e3o foi poss\u00edvel gerar o link de exporta\u00e7\u00e3o.");
+    }
+    const url = new URL(data.signedUrl);
+    if (url.protocol !== "https:") {
+      throw new Error("URL de exporta\u00e7\u00e3o insegura.");
+    }
+    const link = document.createElement("a");
+    link.href = url.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.click();
+  } catch (error) {
+    showMessage(errorText(error, "N\u00e3o foi poss\u00edvel exportar a campanha."), "error");
   } finally {
     button.disabled = false;
   }
@@ -454,7 +767,52 @@ async function requestPublication(campaign, button) {
   }
 }
 
-async function renderCampaigns(campaigns) {
+function campaignRenderSignature(campaigns) {
+  return JSON.stringify(
+    campaigns.map((campaign) => [
+      campaign.campaign_id,
+      campaign.status,
+      campaign.version,
+      campaign.atualizado_em,
+      campaign.storage_path,
+      campaign.aprovado_por,
+      campaign.metadata?.headline,
+      campaign.metadata?.revisao,
+      campaign.metadata?.qa?.overall_score,
+      campaign.metadata?.media_generation?.mode,
+      campaign.metadata?.media_generation?.fallback_reason,
+    ]),
+  );
+}
+
+function hasEngagedCampaignVideo() {
+  return Array.from(campaignList.querySelectorAll("video")).some(
+    (video) => Number(video.currentTime) > 0 && !video.ended,
+  );
+}
+
+function renderCampaignsIfChanged(campaigns, { force = false } = {}) {
+  const signature = campaignRenderSignature(campaigns);
+  if (!force && signature === state.campaignSignature) return false;
+  if (!force && hasEngagedCampaignVideo()) {
+    state.pendingCampaigns = { campaigns, signature };
+    return false;
+  }
+  renderCampaigns(campaigns);
+  state.campaignSignature = signature;
+  state.pendingCampaigns = null;
+  return true;
+}
+
+function flushPendingCampaigns() {
+  if (!state.pendingCampaigns || hasEngagedCampaignVideo()) return;
+  const { campaigns, signature } = state.pendingCampaigns;
+  renderCampaigns(campaigns);
+  state.campaignSignature = signature;
+  state.pendingCampaigns = null;
+}
+
+function renderCampaigns(campaigns) {
   campaignList.replaceChildren();
   emptyState.classList.toggle("hidden", campaigns.length > 0);
   for (const campaign of campaigns) {
@@ -465,7 +823,7 @@ async function renderCampaigns(campaigns) {
     card.querySelector(".campaign-copy").textContent =
       campaign.legenda || campaign.roteiro || "Sem legenda registrada.";
     const status = card.querySelector(".status-pill");
-    status.textContent = campaign.status;
+    status.textContent = campaignStatusText(campaign.status);
     status.classList.add(`status-${String(campaign.status).toLowerCase()}`);
     const meta = card.querySelector(".campaign-meta");
     addMetaItem(meta, "Público", campaign.publico);
@@ -479,6 +837,17 @@ async function renderCampaigns(campaigns) {
       ? `QA multimodal aprovada${qa.overall_score ? ` · nota ${qa.overall_score}/10` : ""}`
       : "QA multimodal pendente ou não aprovada";
     card.querySelector(".campaign-qa").textContent = qaText;
+
+    const mediaGeneration = campaign.metadata?.media_generation || {};
+    const mediaStatus = card.querySelector(".campaign-media-status");
+    if (mediaGeneration.mode === "static_fallback") {
+      mediaStatus.textContent = `V\u00eddeo em fallback est\u00e1tico: ${mediaGeneration.fallback_reason || "movimento Kling indispon\u00edvel."}`;
+      mediaStatus.classList.add("media-warning");
+    } else if (mediaGeneration.mode === "kling_native") {
+      mediaStatus.textContent = "V\u00eddeo animado gerado pelo Kling.";
+    } else {
+      mediaStatus.textContent = "";
+    }
 
     const editorialActions = card.querySelector(".editorial-actions");
     editorialActions.classList.toggle("hidden", !canReviewCampaign(campaign));
@@ -496,14 +865,34 @@ async function renderCampaigns(campaigns) {
     );
 
     const button = card.querySelector(".publish-button");
-    button.addEventListener("click", () => void requestPublication(campaign, button));
-    button.disabled = !canRequestPublication(campaign);
-    if (campaign.status === "PUBLICADA") button.textContent = "Já publicada";
-    if (String(campaign.canal || "").toLowerCase().includes("tiktok")) {
-      button.textContent = "Upload manual TikTok";
+    const showPublish = canRequestPublication(campaign) || canExportTikTok(campaign);
+    button.classList.toggle("hidden", !showPublish);
+    if (canExportTikTok(campaign)) {
+      button.textContent = "Exportar para publicacao manual no TikTok";
+      button.disabled = false;
+      button.addEventListener("click", () => void exportTikTokAsset(campaign, button));
+    } else if (canRequestPublication(campaign)) {
+      button.textContent = (
+        campaign.status === "PUBLICADA"
+          ? "Republicar no Instagram"
+          : "Publicar agora no Instagram"
+      );
+      button.addEventListener("click", () => void requestPublication(campaign, button));
+      button.disabled = false;
+    } else {
+      button.disabled = true;
     }
-    await createPreview(card.querySelector(".asset-frame"), campaign);
+    const assetFrame = card.querySelector(".asset-frame");
     campaignList.append(card);
+    void createPreview(assetFrame, campaign)
+      .then(() => undefined)
+      .catch(() => {
+        assetFrame.replaceChildren();
+        const placeholder = document.createElement("p");
+        placeholder.className = "asset-placeholder";
+        placeholder.textContent = "N\u00e3o foi poss\u00edvel carregar a pr\u00e9via.";
+        assetFrame.append(placeholder);
+      });
   }
 }
 
@@ -533,21 +922,47 @@ function renderCommands(commands) {
   }
 }
 
-async function refreshData() {
+async function refreshData({ forceCampaigns = false } = {}) {
   if (!state.supabase || !state.session) return;
+  if (state.refreshInFlight && !forceCampaigns) return;
+  state.refreshInFlight = true;
+  const tasks = [
+    loadCreationRequests()
+      .then((requests) => {
+        renderCreationRequests(requests);
+        showPanelMessage("creation-queue-message", "", "");
+      })
+      .catch((error) => {
+        showPanelMessage(
+          "creation-queue-message",
+          errorText(error, "N\u00e3o foi poss\u00edvel atualizar o acompanhamento das solicita\u00e7\u00f5es."),
+          "error",
+        );
+      }),
+    loadCampaigns()
+      .then((campaigns) => {
+        renderCampaignsIfChanged(campaigns, { force: forceCampaigns });
+      })
+      .catch((error) => {
+        showMessage(errorText(error, "N\u00e3o foi poss\u00edvel carregar as campanhas."), "error");
+      }),
+    loadCommands()
+      .then(renderCommands)
+      .catch((error) => {
+        showMessage(errorText(error, "N\u00e3o foi poss\u00edvel carregar os comandos."), "error");
+      }),
+  ];
   try {
-    const [campaigns, commands] = await Promise.all([loadCampaigns(), loadCommands()]);
-    await renderCampaigns(campaigns);
-    renderCommands(commands);
-    showMessage("");
-  } catch (error) {
-    showMessage(errorText(error, "Não foi possível carregar os dados."), "error");
+    await Promise.allSettled(tasks);
+  } finally {
+    state.refreshInFlight = false;
   }
 }
 
 function startRefresh() {
   stopRefresh();
-  state.refreshTimer = window.setInterval(() => void refreshData(), 15000);
+  void refreshData({ forceCampaigns: true });
+  state.refreshTimer = window.setInterval(() => void refreshData(), 5000);
 }
 
 function stopRefresh() {
@@ -563,8 +978,47 @@ document.querySelector("#login-form").addEventListener("submit", (event) => {
 });
 logoutButton.addEventListener("click", () => void signOut());
 resetConfigButton.addEventListener("click", resetConfiguration);
-document.querySelector("#refresh-button").addEventListener("click", () => void refreshData());
-statusFilter.addEventListener("change", () => void refreshData());
+forgotPasswordButton.addEventListener("click", () => void requestPasswordReset());
+document.querySelector("#refresh-button").addEventListener("click", () =>
+  void refreshData({ forceCampaigns: true }),
+);
+statusFilter.addEventListener("change", () =>
+  void refreshData({ forceCampaigns: true }),
+);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.session) void refreshData();
+});
 creationForm.addEventListener("submit", (event) => void requestCampaignCreation(event));
+passwordResetForm.addEventListener("submit", (event) => void updatePassword(event));
+decisionDialogCancel.addEventListener("click", () => closeDecisionDialog(null));
+decisionDialogConfirm.addEventListener("click", () => {
+  const value = decisionDialogInput.value.trim();
+  if (!value) {
+    decisionDialogError.textContent = "Informe o motivo antes de confirmar.";
+    decisionDialogError.classList.remove("hidden");
+    decisionDialogInput.focus();
+    return;
+  }
+  closeDecisionDialog(value);
+});
+decisionDialogInput.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeDecisionDialog(null);
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    decisionDialogConfirm.click();
+  }
+});
+decisionDialog.addEventListener("click", (event) => {
+  if (event.target === decisionDialog) closeDecisionDialog(null);
+});
 
-setAuthenticatedView(null);
+const runtimeConfig = window.GUARDIAN_CONFIG || {};
+const configuredUrl = String(runtimeConfig.supabaseUrl || "").trim();
+const configuredKey = String(runtimeConfig.publishableKey || "").trim();
+if (validateSupabaseUrl(configuredUrl) && !validatePublishableKey(configuredKey)) {
+  document.querySelector("#supabase-url").value = configuredUrl;
+  document.querySelector("#publishable-key").value = configuredKey;
+  initializeSupabase(configuredUrl, configuredKey);
+} else {
+  setAuthenticatedView(null);
+}

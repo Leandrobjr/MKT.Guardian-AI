@@ -19,7 +19,14 @@ from build_info import MEDIA_FACTORY_VERSION, print_build_banner
 from video_motion import build_natural_frame_sequence, motion_prompt_suffix, still_video_zoom_filter
 from video_compositor import compile_kling_pipeline, compose_still_with_overlay
 from composition_templates import get_composition_template
-from tts_narration import build_narration_script, card_solucao_text, resolve_overlay_cta, NARRATION_CLOSING
+from tts_narration import (
+    NARRATION_CLOSING,
+    build_narration_script,
+    card_solucao_text,
+    narration_quality_errors,
+    narration_sales_contract_errors,
+    resolve_overlay_cta,
+)
 from hybrid_tts import HybridTTSRouter
 from storyboard import format_storyboard_prompt
 from kling_client import (
@@ -309,6 +316,14 @@ class MediaFactory:
         reference_height = 1080 if self.canvas_height <= 1080 else 1920
         return max(min_size, int(base_size * self.canvas_height / reference_height))
 
+    @staticmethod
+    def _positive_int_or_default(value, default: int) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return default
+        return parsed if parsed > 0 else default
+
     def _card_layout(self) -> tuple:
         """Retorna as três regiões do template ativo: alerta, solução e CTA."""
         template = self._composition_template()
@@ -529,19 +544,19 @@ class MediaFactory:
             width=2,
         )
         box_h = box[3] - box[1]
-        template_cta_size = int(
-            getattr(
-                self,
-                "cta_font_size_override",
-                self._composition_template().get("cta_font_size", 24),
-            )
+        template_cta_size = self._positive_int_or_default(
+            getattr(self, "cta_font_size_override", None),
+            self._positive_int_or_default(
+                self._composition_template().get("cta_font_size"), 24
+            ),
         )
         font_main_size = self._scaled_font_size(
             min(template_cta_size, 20 if box_h < 110 else template_cta_size),
             min_size=14,
         )
-        url_size = int(
-            getattr(self, "url_font_size_override", 14 if box_h < 110 else 18)
+        url_size = self._positive_int_or_default(
+            getattr(self, "url_font_size_override", None),
+            22 if box_h < 110 else 24,
         )
         font_url_size = self._scaled_font_size(url_size, min_size=11)
         font_main = self._load_font(font_main_size, bold=True)
@@ -563,12 +578,9 @@ class MediaFactory:
                 fill=self._template_color("cta_text", self.BRAND_CTA_TEXT),
             )
             y += cta_line_h
-        url_bottom_padding = int(
-            getattr(
-                self,
-                "url_bottom_padding_override",
-                max(6, int(10 * self.canvas_height / 1920)),
-            )
+        url_bottom_padding = self._positive_int_or_default(
+            getattr(self, "url_bottom_padding_override", None),
+            max(20, int(30 * self.canvas_height / 1920)),
         )
         url_y = box[3] - font_url_size - url_bottom_padding
         xu = (box[0] + box[2]) // 2 - self._text_width(draw, url_clean, font_url) // 2
@@ -878,7 +890,7 @@ class MediaFactory:
         """Recompõe cards/overlay mantendo áudio e mídia base — para correções de layout."""
         print(f"\n🔄 [Fábrica v{MEDIA_FACTORY_VERSION}] Recompondo overlay (layout — sem regerar copy/áudio/Kling)...")
 
-        self.card_body_font_size = int(creative_data.get("overlay_card_font_size", 20))
+        self.card_body_font_size = self._positive_int_or_default(creative_data.get("overlay_card_font_size"), 20)
         self.cta_font_size_override = creative_data.get("overlay_cta_font_size")
         self.url_font_size_override = creative_data.get("overlay_url_font_size")
         self.url_bottom_padding_override = creative_data.get(
@@ -888,8 +900,8 @@ class MediaFactory:
             creative_data.get("canal_veiculacao_selecionado", ""),
             creative_data.get("tipo_midia_selecionada", ""),
         )
-        self.canvas_width = int(self.preset_midia.get("width", 1080))
-        self.canvas_height = int(self.preset_midia.get("height", 1920))
+        self.canvas_width = self._positive_int_or_default(self.preset_midia.get("width"), 1080)
+        self.canvas_height = self._positive_int_or_default(self.preset_midia.get("height"), 1920)
         ov = self._overlay_from_creative(creative_data)
 
         audio_path = prior_assets.get("audio_file", "")
@@ -970,6 +982,16 @@ class MediaFactory:
             self.preset_midia or {},
         )
         print(f"🔊 Fechamento narração: {NARRATION_CLOSING}")
+        contract_errors = [
+            *narration_quality_errors(script),
+            *narration_sales_contract_errors(script),
+        ]
+        if contract_errors:
+            raise RuntimeError(
+                "Roteiro de narracao comercial invalido: "
+                + "; ".join(contract_errors)
+            )
+        self.last_narration_script = script
         return script
 
     def _regenerate_audio_and_remux(self, creative_data: dict, prior_assets: dict) -> str:
@@ -996,8 +1018,8 @@ class MediaFactory:
             creative_data.get("canal_veiculacao_selecionado", ""),
             creative_data.get("tipo_midia_selecionada", ""),
         )
-        self.canvas_width = int(self.preset_midia.get("width", 1080))
-        self.canvas_height = int(self.preset_midia.get("height", 1920))
+        self.canvas_width = self._positive_int_or_default(self.preset_midia.get("width"), 1080)
+        self.canvas_height = self._positive_int_or_default(self.preset_midia.get("height"), 1920)
 
         audio_path = self._regenerate_audio_and_remux(creative_data, prior_assets)
         if not audio_path:
@@ -1030,6 +1052,7 @@ class MediaFactory:
             "audio_file": audio_path,
             "commercial_video_file": video_path if remuxed or os.path.isfile(str(video_path)) else prior_assets.get("commercial_video_file"),
             "audio_regenerated": True,
+            "narration_script": getattr(self, "last_narration_script", ""),
         }
 
     @staticmethod
@@ -1157,8 +1180,8 @@ class MediaFactory:
             creative_data.get("canal_veiculacao_selecionado", ""),
             creative_data.get("tipo_midia_selecionada", ""),
         )
-        self.canvas_width = int(self.preset_midia.get("width", 1080))
-        self.canvas_height = int(self.preset_midia.get("height", 1080))
+        self.canvas_width = self._positive_int_or_default(self.preset_midia.get("width"), 1080)
+        self.canvas_height = self._positive_int_or_default(self.preset_midia.get("height"), 1080)
         self.cta_font_size_override = creative_data.get("overlay_cta_font_size")
         self.url_font_size_override = creative_data.get("overlay_url_font_size")
         self.url_bottom_padding_override = creative_data.get(
@@ -1270,8 +1293,8 @@ class MediaFactory:
             creative_data.get("canal_veiculacao_selecionado", ""),
             creative_data.get("tipo_midia_selecionada", ""),
         )
-        self.canvas_width = int(self.preset_midia.get("width", 1080))
-        self.canvas_height = int(self.preset_midia.get("height", 1920))
+        self.canvas_width = self._positive_int_or_default(self.preset_midia.get("width"), 1080)
+        self.canvas_height = self._positive_int_or_default(self.preset_midia.get("height"), 1920)
         basename = prior_assets.get("basename", "campanha")
         audio_path = prior_assets.get("audio_file", "")
         if not self._audio_ok(audio_path):
@@ -1323,7 +1346,7 @@ class MediaFactory:
         visual_auditor: Any = None,
         audit_config: dict | None = None,
     ) -> dict:
-        self.card_body_font_size = int(creative_data.get("overlay_card_font_size", 22))
+        self.card_body_font_size = self._positive_int_or_default(creative_data.get("overlay_card_font_size"), 22)
         self.cta_font_size_override = creative_data.get("overlay_cta_font_size")
         self.url_font_size_override = creative_data.get("overlay_url_font_size")
         self.url_bottom_padding_override = creative_data.get(
@@ -1333,8 +1356,8 @@ class MediaFactory:
             creative_data.get("canal_veiculacao_selecionado", ""),
             creative_data.get("tipo_midia_selecionada", ""),
         )
-        self.canvas_width = int(self.preset_midia.get("width", 1080))
-        self.canvas_height = int(self.preset_midia.get("height", 1920))
+        self.canvas_width = self._positive_int_or_default(self.preset_midia.get("width"), 1080)
+        self.canvas_height = self._positive_int_or_default(self.preset_midia.get("height"), 1920)
 
         print(f"\n🏭 [Fábrica de Mídia v{MEDIA_FACTORY_VERSION}] Compositor FFmpeg nativo + Pillow...")
         print(f"📁 Diretório de saída: {self.output_dir}")
@@ -1400,6 +1423,12 @@ class MediaFactory:
         }
 
         if "Vídeo" in formato_midia:
+            video_generation_mode = "kling_native"
+            video_fallback_reason = (
+                "Kling n?o configurado: chave de API ausente."
+                if not (self.kling_key or os.getenv("KLING_ACCESS_KEY"))
+                else ""
+            )
             print("🎬 Solicitando clipe Kling AI...")
             video_bruto_path = (
                 self._generate_kling_video(
@@ -1434,6 +1463,8 @@ class MediaFactory:
                     else:
                         print("❌ Vídeo NÃO gerado — overlay ou áudio inválido.")
             else:
+                video_generation_mode = "static_fallback"
+                video_fallback_reason = getattr(self, "last_kling_error", "") or "Kling indisponivel; foi criado um MP4 com imagem estatica, movimento leve e audio."
                 print("⚠️ Fallback: Kling indisponível — gerando vídeo com imagem estática + overlay Guardian...")
                 visual_selection = self._generate_visual_candidates(
                     publicidade_prompt,
@@ -1443,6 +1474,12 @@ class MediaFactory:
                     visual_auditor=visual_auditor,
                     audit_config=audit_config,
                 )
+                if not visual_selection.get("visual_generated") or not os.path.isfile(
+                    base_image_path
+                ):
+                    raise RuntimeError(
+                        "Imagem-base não foi gerada; o asset final não foi criado."
+                    )
                 if self._audio_ok(audio_final_path):
                     duration = self._get_audio_duration(audio_final_path)
                     zoom = still_video_zoom_filter(self.canvas_width, self.canvas_height, int(duration * 25), 25)
@@ -1471,6 +1508,9 @@ class MediaFactory:
                 "kling_raw_file": video_bruto_path if video_bruto_path and os.path.exists(video_bruto_path) else "",
                 "base_image_file": base_image_path if os.path.exists(base_image_path) else "",
                 "tts_provider": getattr(self, "last_tts_provider", ""),
+                "video_generation_mode": video_generation_mode,
+                "video_fallback_reason": video_fallback_reason,
+                "narration_script": getattr(self, "last_narration_script", ""),
                 **visual_selection,
             }
 
@@ -1483,6 +1523,12 @@ class MediaFactory:
             visual_auditor=visual_auditor,
             audit_config=audit_config,
         )
+        if not visual_selection.get("visual_generated") or not os.path.isfile(
+            base_image_path
+        ):
+            raise RuntimeError(
+                "Imagem-base não foi gerada; o asset final não foi criado."
+            )
         self._apply_pillow_layout(
             base_image_path, final_design_path,
             headline, alerta_texto, solucao_texto, cta_texto, url_conversao, frases_destaque,
@@ -1515,12 +1561,14 @@ class MediaFactory:
             "kling_raw_file": "",
             "base_image_file": base_image_path if os.path.exists(base_image_path) else "",
             "tts_provider": getattr(self, "last_tts_provider", ""),
+            "narration_script": getattr(self, "last_narration_script", ""),
             **visual_selection,
         }
 
     def _generate_kling_video(
         self, prompt: str, raw_output_path: str, basename: str = ""
     ) -> str:
+        self.last_kling_error = ""
         if not self.kling_key and not os.getenv("KLING_ACCESS_KEY"):
             print("❌ Kling: KLING_API_KEY ausente no .env")
             return ""
@@ -1530,6 +1578,7 @@ class MediaFactory:
             remaining = balance.get("total_remaining", 0)
             if remaining <= 0 and not balance.get("pending_packs"):
                 print(format_balance_report(balance))
+                self.last_kling_error = "Saldo da API Kling zerado."
                 print("❌ Kling: saldo API zerado — usando fallback Gemini.")
                 return ""
             if remaining > 0:

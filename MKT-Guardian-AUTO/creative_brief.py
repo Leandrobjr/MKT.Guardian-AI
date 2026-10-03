@@ -205,9 +205,10 @@ class HeadlineRotator:
 
     SIMILARITY_THRESHOLD = 0.70
 
-    def __init__(self, base_dir: str, history: CampaignHistory | None = None):
+    def __init__(self, base_dir: str, history: CampaignHistory | None = None, memory=None):
         self.base_dir = base_dir
         self.history = history or CampaignHistory(base_dir)
+        self.memory = memory
         self.state_path = os.path.join(
             base_dir, "contexto_negocio", "memoria", "ganchos_rotacao.json"
         )
@@ -233,11 +234,17 @@ class HeadlineRotator:
             pass
 
     def _used_hashes(self, publico: str, golpe: str) -> set[str]:
-        return {
+        hashes = {
             r["headline_hash"]
-            for r in self.history.get_recent(publico, golpe, limit=50)
+            for r in self.history.get_recent(publico, golpe, limit=100)
             if r.get("headline_hash")
         }
+        if self.memory is not None:
+            hashes.update(
+                headline_hash(headline)
+                for headline in self.memory.headlines_rejeitadas(publico, golpe, limit=100)
+            )
+        return hashes
 
     def last_headline(self, publico: str, golpe: str) -> str:
         recent = self.history.get_recent(publico, golpe, limit=1)

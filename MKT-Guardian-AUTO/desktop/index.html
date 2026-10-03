@@ -76,9 +76,40 @@
             Entrar
           </button>
         </form>
+        <button id="forgot-password-button" class="button button-quiet reset-config" type="button">
+          Esqueci minha senha
+        </button>
+        <div id="password-recovery-message" class="message recovery-feedback hidden" role="status" aria-live="polite"></div>
         <button id="reset-config-button" class="button button-quiet reset-config" type="button">
           Trocar URL ou chave
         </button>
+      </section>
+
+      <section id="password-reset-panel" class="panel hidden">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">RECUPERA&#x00C7;&#x00C3;O DE ACESSO</p>
+            <h2>Definir nova senha</h2>
+          </div>
+          <span class="security-badge">Link seguro</span>
+        </div>
+        <p class="muted">
+          Digite uma nova senha para acessar a Central de Campanhas.
+        </p>
+        <div id="password-reset-message" class="message hidden" role="status" aria-live="polite"></div>
+        <form id="password-reset-form" class="form-grid">
+          <label>
+            Nova senha
+            <input id="new-password" name="new-password" type="password" minlength="8" autocomplete="new-password" required>
+          </label>
+          <label>
+            Confirmar nova senha
+            <input id="confirm-password" name="confirm-password" type="password" minlength="8" autocomplete="new-password" required>
+          </label>
+          <button class="button button-primary form-submit" type="submit">
+            Salvar nova senha
+          </button>
+        </form>
       </section>
 
       <section id="dashboard" class="hidden">
@@ -156,6 +187,23 @@
           </form>
         </section>
 
+        <section id="creation-queue-panel" class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">FILA DE GERAÇÃO</p>
+              <h2>Acompanhamento das solicitações</h2>
+            </div>
+            <span class="security-badge">Atualiza automaticamente</span>
+          </div>
+          <p class="muted">
+            <strong>Gerando</strong> significa que o worker Linux está trabalhando.
+            Quando ficar <strong>Pronta</strong>, a campanha aparecerá em Campanhas
+            para aprovação. Erros ficam detalhados aqui.
+          </p>
+          <div id="creation-queue-message" class="message hidden" role="status" aria-live="polite"></div>
+          <div id="creation-request-list" class="creation-request-list"></div>
+        </section>
+
         <div class="dashboard-toolbar">
           <div>
             <p class="eyebrow">VISÃO OPERACIONAL</p>
@@ -168,6 +216,7 @@
               <option value="AGUARDANDO_APROVACAO_FINAL">Aguardando aprovação</option>
               <option value="AJUSTE_SOLICITADO">Ajuste solicitado</option>
               <option value="APROVADA">Aprovadas</option>
+              <option value="REJEITADA">Rejeitadas</option>
               <option value="PRONTA_PARA_PUBLICAR">Prontas</option>
               <option value="PUBLICANDO">Publicando</option>
               <option value="PUBLICADA">Publicadas</option>
@@ -197,6 +246,20 @@
       </section>
     </main>
 
+    <div id="decision-dialog" class="decision-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="decision-dialog-title">
+      <div class="decision-dialog-card">
+        <p class="eyebrow">DECIS&#x00C3;O EDITORIAL</p>
+        <h2 id="decision-dialog-title">Informe o motivo</h2>
+        <p id="decision-dialog-help" class="muted">Este motivo ser&#x00E1; salvo no hist&#x00F3;rico da campanha.</p>
+        <textarea id="decision-dialog-input" rows="5" maxlength="1000" placeholder="Digite o motivo aqui..."></textarea>
+        <p id="decision-dialog-error" class="decision-dialog-error hidden" role="alert"></p>
+        <div class="decision-dialog-actions">
+          <button id="decision-dialog-cancel" class="button button-quiet" type="button">Cancelar</button>
+          <button id="decision-dialog-confirm" class="button button-danger" type="button">Confirmar</button>
+        </div>
+      </div>
+    </div>
+
     <template id="campaign-template">
       <article class="campaign-card">
         <div class="asset-frame"></div>
@@ -212,6 +275,7 @@
           <p class="campaign-script-label">Roteiro</p>
           <p class="campaign-script"></p>
           <p class="campaign-qa"></p>
+          <p class="campaign-media-status"></p>
           <dl class="campaign-meta"></dl>
           <div class="campaign-actions">
             <div class="editorial-actions hidden">
@@ -233,6 +297,7 @@
       </article>
     </template>
 
-    <script type="module" src="app.js"></script>
+    <script src="config.js?v=20261002-1201"></script>
+    <script type="module" src="app.js?v=20261003-1655"></script>
   </body>
 </html>

@@ -13,10 +13,19 @@ class TestCampaignRevisionService(unittest.TestCase):
             CampaignRevisionService._is_layout_only_feedback(feedback)
         )
 
-    def test_feedback_de_headline_e_pronome_recompoe_overlay(self):
+    def test_feedback_de_headline_e_pronome_exige_sincronizar_audio(self):
+        feedback = "Corrigir a headline e o pronome para concordar com o roteiro."
         self.assertTrue(
-            CampaignRevisionService._is_layout_only_feedback(
-                "Corrigir a headline e o pronome para concordar com o roteiro."
+            CampaignRevisionService._requires_content_sync(feedback)
+        )
+        self.assertFalse(
+            CampaignRevisionService._is_layout_only_feedback(feedback)
+        )
+
+    def test_feedback_de_audio_exige_sincronizacao_de_conteudo(self):
+        self.assertTrue(
+            CampaignRevisionService._requires_content_sync(
+                "O ?udio ainda fala a headline antiga."
             )
         )
 

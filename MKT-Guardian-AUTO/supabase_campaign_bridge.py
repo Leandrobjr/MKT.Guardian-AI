@@ -203,6 +203,8 @@ class SupabaseCampaignBridge:
                 "base_asset_available": bool(base_storage["storage_path"]),
                 "base_storage_path": base_storage["storage_path"],
                 "qa": record.get("qa") or {},
+                "media_generation": record.get("media_generation") or {},
+                "narration": record.get("narration") or {},
             },
             "plataforma": _clean(record.get("plataforma"), 80),
             "id_retornado": _clean(record.get("id_retornado"), 300),
@@ -605,6 +607,28 @@ class SupabaseCampaignBridge:
                 recovered.append(str(request_id))
         return recovered
 
+    def update_campaign_request_progress(
+        self,
+        request_id: str,
+        *,
+        campaign_id: str,
+        stage: str,
+        message: str,
+    ) -> None:
+        safe_result = {
+            "campaign_id": _clean(campaign_id, 100),
+            "stage": _clean(stage, 80),
+            "message": _clean(message, 300),
+        }
+        try:
+            self.client.table("mkt_campaign_creation_requests").update(
+                {"result": safe_result}
+            ).eq("id", _clean(request_id, 100)).eq("status", "CLAIMED").execute()
+        except Exception as exc:
+            raise SupabaseBridgeError(
+                f"Falha ao atualizar progresso da cria??o {request_id}: {exc}"
+            ) from exc
+
     def complete_campaign_request(
         self,
         request_id: str,
@@ -617,7 +641,7 @@ class SupabaseCampaignBridge:
         safe_result = {
             key: value
             for key, value in (result or {}).items()
-            if key in {"campaign_id", "status", "version", "provider", "qa_score"}
+            if key in {"campaign_id", "status", "version", "provider", "qa_score", "stage", "message"}
         }
         payload = {
             "status": "SUCCEEDED" if success else "FAILED",

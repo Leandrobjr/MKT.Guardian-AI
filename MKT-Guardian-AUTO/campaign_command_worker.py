@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import signal
 import threading
+import uuid
 from typing import Any, Callable
 
 from campaign_catalog import CampaignCatalog
@@ -19,7 +20,7 @@ from campaign_revision_service import CampaignRevisionService
 from env_loader import load_project_env
 from supabase_campaign_bridge import SupabaseBridgeError, SupabaseCampaignBridge
 
-PUBLISHABLE_STATUSES = {"APROVADA"}
+PUBLISHABLE_STATUSES = {"APROVADA", "PUBLICADA"}
 EDITORIAL_ACTIONS = {"APPROVE", "REJECT", "REQUEST_REVISION"}
 SUPPORTED_ACTIONS = {"PUBLISH", "RETRY", *EDITORIAL_ACTIONS}
 DEFAULT_POLL_SECONDS = 15
@@ -159,18 +160,68 @@ class CampaignCommandWorker:
         try:
             from campaign_orchestrator import CampaignOrchestrator
 
-            CampaignOrchestrator().execute_automated_pipeline(config=config)
+            campaign_id = str(config.get("_campaign_id") or "").strip()
+            if not campaign_id:
+                campaign_id = f"camp_{uuid.uuid4().hex[:16]}"
+                config["_campaign_id"] = campaign_id
+
+            def report_progress(stage: str, message: str) -> None:
+                update_progress = getattr(
+                    self.bridge, "update_campaign_request_progress", None
+                )
+                if update_progress:
+                    update_progress(
+                        request_id,
+                        campaign_id=campaign_id,
+                        stage=stage,
+                        message=message,
+                    )
+
+            report_progress("INICIANDO", "Preparando a campanha.")
+            CampaignOrchestrator().execute_automated_pipeline(
+                config=config,
+                progress_callback=report_progress,
+            )
+            campaign = self.bridge.get_campaign(campaign_id) or {}
+            final_status = str(campaign.get("status") or "")
+            if final_status == "REJEITADA":
+                return self._finish_creation(
+                    request_id,
+                    False,
+                    False,
+                    result={
+                        "status": final_status,
+                        "campaign_id": campaign_id,
+                        "executor": "linux_worker",
+                    },
+                    error=str(campaign.get("mensagem_erro") or "Campanha reprovada pela QA automática."),
+                )
+            if final_status != "AGUARDANDO_APROVACAO_FINAL":
+                raise RuntimeError(
+                    f"Pipeline terminou em estado inesperado: {final_status or 'sem status'}."
+                )
             return self._finish_creation(
                 request_id,
                 True,
                 False,
-                result={"status": "GERADO", "executor": "linux_worker"},
+                result={
+                    "status": final_status,
+                    "campaign_id": campaign_id,
+                    "executor": "linux_worker",
+                    "stage": "AGUARDANDO_APROVACAO_HUMANA",
+                    "message": "Campanha pronta para sua revisão.",
+                },
             )
         except Exception as exc:
+            campaign_id = str(config.get("_campaign_id") or "").strip()
+            result = {"status": "FALHA_GERACAO", "executor": "linux_worker"}
+            if campaign_id:
+                result["campaign_id"] = campaign_id
             return self._finish_creation(
                 request_id,
                 False,
                 False,
+                result=result,
                 error=f"Falha ao gerar campanha: {exc}",
             )
 
@@ -238,14 +289,6 @@ class CampaignCommandWorker:
             )
 
         remote_status = str(campaign.get("status") or "")
-        if remote_status == "PUBLICADA":
-            return self._finish(
-                command_id,
-                False,
-                dry_run,
-                campaign_id=campaign_id,
-                error="Publicação duplicada bloqueada: campanha já publicada.",
-            )
         if remote_status not in PUBLISHABLE_STATUSES:
             return self._finish(
                 command_id,
@@ -254,13 +297,13 @@ class CampaignCommandWorker:
                 campaign_id=campaign_id,
                 error=f"Status remoto não permite publicação: {remote_status}.",
             )
-        if not campaign.get("aprovado_por"):
+        if not campaign.get("aprovado_por") and not campaign.get("data_aprovacao"):
             return self._finish(
                 command_id,
                 False,
                 dry_run,
                 campaign_id=campaign_id,
-                error="Publicação bloqueada: aprovação humana não registrada.",
+                error="Publicacao bloqueada: aprovacao humana nao registrada.",
             )
 
         qa = (campaign.get("metadata") or {}).get("qa") or {}
@@ -475,6 +518,7 @@ class CampaignCommandWorker:
                     "status": target_status,
                     "campaign_id": campaign_id,
                     "executor": "linux_worker",
+                    "awaiting_manual_tiktok": "tiktok" in str(campaign.get("canal") or "").casefold(),
                 },
             )
         except Exception as exc:

@@ -189,12 +189,15 @@ class AgentMemory:
         golpe: str,
         basename: str,
         motivo: str = "rejeitado_admin",
+        *,
+        headline: str = "",
     ) -> None:
         self._append(self._rejeitados, {
             "tipo": "rejeitado",
             "publico": publico,
             "golpe": golpe,
             "basename": basename,
+            "headline": (headline or "").strip(),
             "motivo": motivo,
         })
 
@@ -221,6 +224,18 @@ class AgentMemory:
             h = (a.get("headline") or "").strip()
             if h and h not in headlines:
                 headlines.append(h)
+        return headlines[:limit]
+
+    def headlines_rejeitadas(self, publico: str, golpe: str, limit: int = 50) -> list[str]:
+        """Headlines rejeitadas pelo administrador ? bloqueio permanente do combo."""
+        rows = self._filter_by_combo(
+            self._load_recent(self._rejeitados, 1000), publico, golpe, limit
+        )
+        headlines: list[str] = []
+        for row in rows:
+            headline = (row.get("headline") or "").strip()
+            if headline and headline not in headlines:
+                headlines.append(headline)
         return headlines[:limit]
 
     def format_for_prompt(
@@ -263,6 +278,12 @@ class AgentMemory:
         if headlines:
             partes.append("\nHEADLINES JÁ USADAS NESTE COMBO (NÃO REPETIR — crie manchete nova):")
             for h in headlines:
+                partes.append(f"- {h[:100]}")
+
+        rejected_headlines = self.headlines_rejeitadas(publico, golpe, limit=12)
+        if rejected_headlines:
+            partes.append("\nHEADLINES REJEITADAS PELO ADMINISTRADOR (PROIBIDAS):")
+            for h in rejected_headlines:
                 partes.append(f"- {h[:100]}")
 
         rejeitados = self._filter_by_combo(

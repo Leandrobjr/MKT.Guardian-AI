@@ -107,7 +107,16 @@
       "frase_golpista": "vc é muito linda... não conta pra ninguém que a gente conversa, é nosso segredo 😉 manda uma foto sua?",
       "direcao_arte_emocional": "Documentary photorealistic photo of a Brazilian mother (35-50) checking her teenage daughter's smartphone showing PRIVATE WhatsApp chat (1:1) with suspicious grooming message, daughter (girl, 10-17) visible in background, worried mother expression, clean tidy home",
       "cta_template": "TESTE GRÁTIS — PROTEJA o WhatsApp dos SEUS FILHOS, AGORA!",
-      "narrativa_parental": true
+      "narrativa_parental": true,
+      "obrigacoes_narrativa": [
+        "A mensagem suspeita é recebida pelo menor/adolescente em conversa privada 1:1.",
+        "O adulto/predador tenta segredo, aproximação, pedido de foto ou outro aliciamento.",
+        "O pai/mãe recebe apenas o alerta do Guardian AI; não responde à mensagem no lugar do menor."
+      ],
+      "proibicoes_narrativa": [
+        "NÃO transforme grooming em pedido de PIX, dinheiro, ajuda financeira, pagamento ou transferência.",
+        "NÃO diga que o pai ou a mãe respondeu à mensagem; o menor é quem conversa com o adulto."
+      ]
     },
     "falso_parente": {
       "ganchos": [
@@ -277,7 +286,14 @@
         "História: escola educa famílias sobre perigo da conversa direta 1:1 com alunos",
         "Guardian AI é solução para PAIS instalarem no celular da família",
         "Mencione planos Guardian AI para grupos de alunos da escola",
-        "Card golpista deve ser mensagem PRIVADA (1:1), nunca mensagem de grupo"
+        "Card golpista deve ser mensagem PRIVADA (1:1), nunca mensagem de grupo",
+        "A mensagem suspeita é recebida pelo menor/adolescente em conversa privada 1:1.",
+        "O adulto/predador tenta segredo, aproximação, pedido de foto ou outro aliciamento.",
+        "O pai/mãe recebe apenas o alerta do Guardian AI; não responde à mensagem no lugar do menor."
+      ],
+      "proibicoes_narrativa": [
+        "NÃO transforme grooming em pedido de PIX, dinheiro, ajuda financeira, pagamento ou transferência.",
+        "NÃO diga que o pai ou a mãe respondeu à mensagem; o menor é quem conversa com o adulto."
       ]
     },
     "clonagem_whatsapp": {

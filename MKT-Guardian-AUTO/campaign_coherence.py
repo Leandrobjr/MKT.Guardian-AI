@@ -22,7 +22,7 @@ THEME_KEYWORDS: dict[str, tuple[str, ...]] = {
         "cliente", "pedido", "comprovante", "business", "loja", "comerciante",
     ),
     "grooming": (
-        "foto", "segredo", "bonit", "menor", "filho", "filha", "predador",
+        "foto", "segredo", "bonit", "menor", "filho", "filha", "predador", "adolesc", "alici",
     ),
     "pix": ("pix", "transfer", "pagamento", "boleto", "qr code"),
 }
@@ -31,6 +31,107 @@ THEME_KEYWORDS: dict[str, tuple[str, ...]] = {
 def _norm(text: str) -> str:
     t = unicodedata.normalize("NFKD", (text or "").lower())
     return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def infer_grooming_minor_gender(roteiro: str, card_message: str = "") -> str:
+    """Infere o genero do menor vitima sem confundir com o pai ou a mae."""
+    patterns = {
+        "feminino": r"\b(filha|menina|garota)\b",
+        "masculino": r"\b(filho|menino|garoto)\b",
+    }
+    for source in (roteiro, card_message):
+        normalized = _norm(source)
+        if not normalized:
+            continue
+        female_count = len(re.findall(patterns["feminino"], normalized))
+        male_count = len(re.findall(patterns["masculino"], normalized))
+        if female_count > male_count:
+            return "feminino"
+        if male_count > female_count:
+            return "masculino"
+    return ""
+
+
+def _preserve_case(replacement: str, original: str) -> str:
+    if original.isupper():
+        return replacement.upper()
+    if original[:1].isupper():
+        return replacement[:1].upper() + replacement[1:]
+    return replacement
+
+
+def align_grooming_headline_gender(
+    headline: str,
+    roteiro: str,
+    card_message: str = "",
+) -> str:
+    """Alinha termos do menor na headline ao genero explicitado no roteiro."""
+    text = (headline or "").strip()
+    target_gender = infer_grooming_minor_gender(roteiro, card_message)
+    if not text or not target_gender:
+        return text
+
+    if target_gender == "feminino":
+        replacements = (
+            ("do seu filho", "da sua filha"),
+            ("o seu filho", "a sua filha"),
+            ("seu filho", "sua filha"),
+            ("do filho", "da filha"),
+            ("o filho", "a filha"),
+            ("filho", "filha"),
+            ("menino", "menina"),
+            ("garoto", "garota"),
+            ("sumido", "sumida"),
+            ("lindo", "linda"),
+        )
+        greeting = "oi, sumida"
+    else:
+        replacements = (
+            ("da sua filha", "do seu filho"),
+            ("a sua filha", "o seu filho"),
+            ("sua filha", "seu filho"),
+            ("da filha", "do filho"),
+            ("a filha", "o filho"),
+            ("filha", "filho"),
+            ("menina", "menino"),
+            ("garota", "garoto"),
+            ("sumida", "sumido"),
+            ("linda", "lindo"),
+        )
+        greeting = "oi, sumido"
+
+    for source, replacement in replacements:
+        pattern = re.compile(rf"\b{re.escape(source)}\b", re.IGNORECASE)
+        text = pattern.sub(
+            lambda match, value=replacement: _preserve_case(value, match.group(0)),
+            text,
+        )
+
+    text = re.sub(
+        r"\boi\s*,?\s+sumid[oa]\b",
+        lambda match: _preserve_case(greeting, match.group(0)),
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\bde\s+n[\u00fau]mero\s+desconhecido\b",
+        lambda match: _preserve_case(
+            "de um n\u00famero desconhecido", match.group(0)
+        ),
+        text,
+        flags=re.IGNORECASE,
+    )
+    return text
+
+
+def is_grooming_headline_gender_coherent(
+    headline: str,
+    roteiro: str,
+    card_message: str = "",
+) -> bool:
+    return align_grooming_headline_gender(
+        headline, roteiro, card_message
+    ) == (headline or "").strip()
 
 
 def detect_themes(text: str) -> set[str]:
@@ -110,6 +211,14 @@ def is_coherent_for_campaign(
             any(term in phrase for term in ("qr code", "pix", "boleto"))
             and any(term in story for term in ("qr code", "pix", "boleto", "pagamento"))
         )
+    if canonical_type_id == "grooming":
+        text = _norm(f"{roteiro} {frase} {headline}")
+        if any(term in text for term in ("pix", "dinheiro", "ajuda financeira", "pagamento", "transfer")):
+            return False
+        has_minor = any(term in text for term in ("filho", "filha", "menor", "adolesc", "criança", "crianca"))
+        has_aliciamento = any(term in text for term in ("foto", "segredo", "predador", "adulto", "alici", "estranho"))
+        has_private_chat = any(term in text for term in ("whatsapp", "privado", "conversa", "chat"))
+        return has_minor and has_aliciamento and has_private_chat
     if is_coherent(roteiro, frase, headline):
         return True
     if canonical_type_id == "voz_clonada":

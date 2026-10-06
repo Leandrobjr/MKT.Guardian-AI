@@ -46,6 +46,32 @@ class TestMetaPublisher(unittest.TestCase):
             result = publisher.preflight()
         self.assertTrue(result["ok"])
 
+    def test_preflight_aceita_token_quando_app_secret_esta_invalido(self):
+        publisher = self._publisher()
+        failed_inspector = self._response(
+            {"error": {"message": "Invalid OAuth access token signature.", "code": 190}},
+            ok=False,
+        )
+        token = self._response(
+            {
+                "data": {
+                    "is_valid": True,
+                    "expires_at": 4_000_000_000,
+                    "scopes": ["instagram_basic", "instagram_content_publish"],
+                }
+            }
+        )
+        account = self._response(
+            {"id": "ig-user", "username": "guardian", "account_type": "BUSINESS"}
+        )
+        with patch.dict(os.environ, {"META_APP_ID": "123", "META_APP_SECRET": "dead"}, clear=False):
+            with patch(
+                "meta_publisher.requests.get",
+                side_effect=[failed_inspector, token, account],
+            ):
+                result = publisher.preflight()
+        self.assertTrue(result["ok"])
+
     def test_preflight_falha_fechado_em_erro_de_rede(self):
         publisher = self._publisher()
         with patch("meta_publisher.requests.get", side_effect=OSError("offline")):

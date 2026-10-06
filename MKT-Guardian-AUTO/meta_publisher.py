@@ -29,18 +29,35 @@ class MetaPublisher:
                 "META_ACCESS_TOKEN e META_IG_USER_ID precisam estar no .env"
             )
 
-    def verificar_token(self) -> dict | None:
-        """Retorna None se OK; senão dict com ok=False e mensagem legível."""
-        app_id = os.getenv("META_APP_ID", "")
-        app_secret = os.getenv("META_APP_SECRET", "")
-        app_token = f"{app_id}|{app_secret}" if app_id and app_secret else self.token
-        try:
-            r = requests.get(
+    def _inspectors(self) -> list[str]:
+        app_id = os.getenv("META_APP_ID", "").strip()
+        app_secret = os.getenv("META_APP_SECRET", "").strip()
+        inspectors: list[str] = []
+        if app_id and app_secret:
+            inspectors.append(f"{app_id}|{app_secret}")
+        inspectors.append(self.token)
+        return inspectors
+
+    def _debug_token_data(self) -> dict:
+        """Inspeciona o user token. APP_SECRET stale nao invalida o token."""
+        last_error = ""
+        for inspector in self._inspectors():
+            response = requests.get(
                 f"{GRAPH_BASE}/debug_token",
-                params={"input_token": self.token, "access_token": app_token},
+                params={"input_token": self.token, "access_token": inspector},
                 timeout=15,
             )
-            data = r.json().get("data") or {}
+            body = response.json()
+            data = body.get("data") or {}
+            if data:
+                return data
+            last_error = (body.get("error") or {}).get("message") or response.text
+        raise RuntimeError(last_error or "debug_token sem dados")
+
+    def verificar_token(self) -> dict | None:
+        """Retorna None se OK; senão dict com ok=False e mensagem legível."""
+        try:
+            data = self._debug_token_data()
             if not data.get("is_valid"):
                 return {
                     "ok": False,

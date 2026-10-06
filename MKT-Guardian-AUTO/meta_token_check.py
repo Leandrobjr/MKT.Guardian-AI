@@ -123,20 +123,35 @@ def main() -> int:
     if winner_path:
         print(f"\n📂 Arquivo em uso: {winner_path}")
 
-    app_token = f"{app_id}|{app_secret}" if app_id and app_secret else token
+    inspectors = []
+    if app_id and app_secret:
+        inspectors.append(("app_secret", f"{app_id}|{app_secret}"))
+    inspectors.append(("user_token", token))
+    body = {}
+    used = ""
     try:
-        r = requests.get(
-            f"{GRAPH_BASE}/debug_token",
-            params={"input_token": token, "access_token": app_token},
-            timeout=20,
-        )
-        body = r.json()
+        for name, inspector in inspectors:
+            r = requests.get(
+                f"{GRAPH_BASE}/debug_token",
+                params={"input_token": token, "access_token": inspector},
+                timeout=20,
+            )
+            body = r.json()
+            if body.get("data"):
+                used = name
+                if name == "user_token" and app_id and app_secret:
+                    print(
+                        "\n⚠️  META_APP_SECRET no .env nao inspeciona o token "
+                        "(assinatura invalida). O user token foi validado direto. "
+                        "Atualize o App Secret no painel da Meta se for gerar token longo via curl."
+                    )
+                break
     except Exception as e:
         print(f"\n❌ Falha ao consultar debug_token: {e}")
         return 1
 
-    if "error" in body and "data" not in body:
-        err = body["error"]
+    if "data" not in body:
+        err = body.get("error") or {}
         print(f"\n❌ debug_token: {err.get('message')} (code={err.get('code')})")
         print("\n💡 A Meta rejeitou ESTE token literal. Próximos passos:")
         print("   1) Confirme o arquivo oficial MKT_Guardian-AI/.env")
@@ -146,6 +161,8 @@ def main() -> int:
         print("   5) python3 meta_token_check.py")
         return 1
 
+    if used:
+        print(f"\n🔎 Inspecao via: {used}")
     data = body.get("data", {})
     is_valid = data.get("is_valid", False)
     expires_at = data.get("expires_at", 0)

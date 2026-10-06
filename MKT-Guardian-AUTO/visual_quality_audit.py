@@ -24,11 +24,12 @@ QUALITY_DIMENSIONS = (
     "cenario",
     "coerencia_publico",
     "coerencia_roteiro",
+    "overlay_cobertura",
     "cta",
     "canal",
 )
 
-CRITICAL_DIMENSIONS = {"rosto", "maos", "celular", "texto", "canal"}
+CRITICAL_DIMENSIONS = {"rosto", "maos", "celular", "texto", "canal", "overlay_cobertura", "coerencia_roteiro"}
 STAGE_BY_DIMENSION = {
     "rosto": "imagem",
     "maos": "imagem",
@@ -42,6 +43,7 @@ STAGE_BY_DIMENSION = {
     "canal": "layout",
     "coerencia_publico": "copy",
     "coerencia_roteiro": "copy",
+    "overlay_cobertura": "imagem",
 }
 
 
@@ -240,7 +242,17 @@ class GeminiVisualQualityAuditor:
             "legíveis, se o CTA é claro, se o logo está presente e se não há deformações. "
             "Reprove qualquer texto, bolha de conversa, logo ou rótulo legível "
             "inventado pela IA dentro da cena-base; textos permitidos devem aparecer "
-            "somente nos overlays da pós-produção."
+            "somente nos overlays da pós-produção. "
+            f"Roteiro escrito: {creative_data.get('desenvolvimento_copy', '')}; "
+            f"Narração do áudio: {(creative_data.get('narration_script') or (assets.get('narration_script') if isinstance(assets, dict) else ''))}; "
+            "REGRA CRÍTICA PARA 'overlay_cobertura': a headline fica no TOPO e os cards embaixo. "
+            "Reprove overlay_cobertura, rosto e celular (ok=false, score no máximo 3) se a headline "
+            "ou os cards taparem o rosto ou o smartphone. Rosto e celular devem ficar na faixa central, "
+            "inteiros e visíveis. "
+            "REGRA CRÍTICA PARA 'coerencia_roteiro': descritivo e áudio devem ter o MESMO desfecho. "
+            "Se o áudio diz que o Guardian AI evitou a perda, reprove coerencia_roteiro (ok=false, "
+            "score no máximo 3) quando o roteiro afirmar que a vítima já enviou o PIX, já perdeu "
+            "dinheiro ou já sofreu o golpe concluído. "
         )
         try:
             if self.vision_router is not None:

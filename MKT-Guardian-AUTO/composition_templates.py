@@ -20,6 +20,7 @@ class CompositionTemplate:
     headline_top: float
     headline_font_size: int
     headline_max_lines: int
+    headline_band: float
     card_regions: tuple[Box, Box, Box]
     card_body_font_size: int
     cta_font_size: int
@@ -46,6 +47,7 @@ _TEMPLATES: dict[str, CompositionTemplate] = {
         headline_top=0.065,
         headline_font_size=38,
         headline_max_lines=2,
+        headline_band=0.24,
         card_regions=(
             (0.04, 0.665, 0.96, 0.755),
             (0.04, 0.765, 0.845, 0.845),
@@ -76,7 +78,8 @@ _TEMPLATES: dict[str, CompositionTemplate] = {
         logo_font_size=24,
         headline_top=0.055,
         headline_font_size=42,
-        headline_max_lines=3,
+        headline_max_lines=2,
+        headline_band=0.20,
         card_regions=(
             (0.04, 0.68, 0.96, 0.765),
             (0.04, 0.775, 0.96, 0.83),
@@ -108,6 +111,7 @@ _TEMPLATES: dict[str, CompositionTemplate] = {
         headline_top=0.05,
         headline_font_size=44,
         headline_max_lines=2,
+        headline_band=0.20,
         card_regions=(
             (0.04, 0.61, 0.96, 0.705),
             (0.04, 0.715, 0.96, 0.775),

@@ -13,6 +13,7 @@ from campaign_coherence import (
     infer_recipient_gender,
     is_ambiguous_pix_headline,
     is_coherent_for_campaign,
+    prevention_story_errors,
     is_recipient_role_coherent,
 )
 
@@ -329,6 +330,7 @@ def validate_creative_contract(
 
     if card.casefold() != contract.frase_golpista.casefold():
         errors.append("Card golpista diferente da frase da variante selecionada.")
+    errors.extend(prevention_story_errors(roteiro))
     if is_ambiguous_pix_headline(headline):
         errors.append(
             "Headline ambígua: parece atribuir à vítima a prática do golpe de PIX."

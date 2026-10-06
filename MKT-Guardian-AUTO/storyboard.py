@@ -76,7 +76,7 @@ def build_storyboard(
         StoryboardScene(
             cena=1,
             duracao_segundos=durations[0],
-            enquadramento="plano médio contextual do protagonista e do ambiente",
+            enquadramento="plano medio com rosto e celular na faixa central, topo livre para headline",
             movimento="push-in lento e controlado",
             acao=f"{personagem} percebe uma situação de risco em {cenario}",
             emocao="alerta crescente",

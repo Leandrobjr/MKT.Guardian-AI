@@ -19,6 +19,11 @@ from build_info import MEDIA_FACTORY_VERSION, print_build_banner
 from video_motion import build_natural_frame_sequence, motion_prompt_suffix, still_video_zoom_filter
 from video_compositor import compile_kling_pipeline, compose_still_with_overlay
 from composition_templates import get_composition_template
+from overlay_safe_frame import (
+    card_top_from_template,
+    headline_band_from_template,
+    reframe_subject_for_overlay,
+)
 from tts_narration import (
     NARRATION_CLOSING,
     build_narration_script,
@@ -39,6 +44,26 @@ from kling_client import (
 )
 
 
+def env_flag(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def resolve_image_generation_config(preset: dict | None = None) -> types.GenerateContentConfig:
+    preset = preset or {}
+    aspect = (
+        os.getenv("GEMINI_IMAGE_ASPECT_RATIO", "").strip()
+        or str(preset.get("aspect_ratio") or "9:16")
+    )
+    size = os.getenv("GEMINI_IMAGE_SIZE", "2K").strip() or "2K"
+    return types.GenerateContentConfig(
+        response_modalities=["TEXT", "IMAGE"],
+        image_config=types.ImageConfig(aspect_ratio=aspect, image_size=size),
+    )
+
+
 class MediaFactory:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     APPEARANCE_MANDATE = (
@@ -46,6 +71,13 @@ class MediaFactory:
         "(simple blouse or polo shirt, clean jeans or chinos), bright organized middle-income home, "
         "pleasant natural daylight, dignified everyday look — NO poverty aesthetics, NO ragged clothes, "
         "NO dark grimy rooms, NO luxury mansion."
+    )
+    COMPOSITION_LOCK = (
+        "COMPOSITION LOCK: leave the TOP 22 percent empty — no face, no hands, no phone — "
+        "reserved for a headline overlay. Place the person face and the single smartphone "
+        "in the middle band (22 to 65 percent of the frame). Keep the BOTTOM 32 percent "
+        "simple and low-detail for cards. Face and phone must stay fully visible, never "
+        "covered by headline or lower cards."
     )
     # Identidade visual guardian-ai.app
     BRAND_NAVY = (11, 20, 36)
@@ -71,9 +103,10 @@ class MediaFactory:
         load_project_env()
         self.gemini_key = os.getenv("GEMINI_API_KEY")
         self.kling_key = os.getenv("KLING_API_KEY")
+        self.kling_enabled = env_flag("KLING_ENABLED", default=False)
 
         self.client = genai.Client(api_key=self.gemini_key)
-        self.model_imagem = os.getenv("GEMINI_MODEL_IMAGEM", "gemini-2.5-flash-image")
+        self.model_imagem = os.getenv("GEMINI_MODEL_IMAGEM", "gemini-3-pro-image")
         self.tts_router = HybridTTSRouter.from_env()
 
         self.kling_base_url = KLING_BASE_URL
@@ -92,6 +125,10 @@ class MediaFactory:
         self.canvas_width = 1080
         self.canvas_height = 1920
         self.preset_midia: dict = {}
+
+    def _kling_ready(self) -> bool:
+        return bool(self.kling_enabled and (self.kling_key or os.getenv("KLING_ACCESS_KEY")))
+
 
     def _load_font(self, size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         candidates = self.FONT_CANDIDATES if bold else self.FONT_CANDIDATES[1:]
@@ -591,6 +628,38 @@ class MediaFactory:
             fill=self._template_color("cta_text", self.BRAND_CTA_TEXT),
         )
 
+    def _reframe_source(self, image_path: str) -> "Image.Image":
+        image = Image.open(image_path).convert("RGB")
+        template = self._composition_template()
+        return reframe_subject_for_overlay(
+            image,
+            self.canvas_width,
+            self.canvas_height,
+            headline_band_from_template(template),
+            card_top_from_template(template),
+        )
+
+    def _write_reframed_base(self, image_path: str) -> str:
+        os.makedirs(self.work_dir, exist_ok=True)
+        output = os.path.join(self.work_dir, "base_reframed.jpg")
+        self._reframe_source(image_path).save(output, "JPEG", quality=95)
+        return output
+
+    def _compose_still_safe(self, image_path: str, *args, **kwargs):
+        return compose_still_with_overlay(self._write_reframed_base(image_path), *args, **kwargs)
+
+    def _draw_headline_scrim(self, img: Image.Image) -> None:
+        band = int(self.canvas_height * headline_band_from_template(self._composition_template()))
+        if band <= 0:
+            return
+        panel = Image.new("RGBA", (self.canvas_width, band), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(panel)
+        scrim = self._template_color("scrim", (6, 12, 24))
+        for y in range(band):
+            alpha = int(200 * (1 - (y / band) ** 1.15)) + 25
+            draw.line((0, y, self.canvas_width, y), fill=(*scrim, min(210, alpha)))
+        img.paste(panel, (0, 0), panel)
+
     def _compose_frame_pillow(
         self,
         frame_path: str,
@@ -602,8 +671,8 @@ class MediaFactory:
         url: str,
         frases_destaque: list[str] | None = None,
     ):
-        img = Image.open(frame_path).convert("RGB")
-        img = img.resize((self.canvas_width, self.canvas_height), Image.Resampling.LANCZOS)
+        img = self._reframe_source(frame_path)
+        self._draw_headline_scrim(img)
         draw = ImageDraw.Draw(img)
         highlights = frases_destaque or []
 
@@ -793,7 +862,7 @@ class MediaFactory:
         # Identidade única da campanha já é garantida pelo sufixo do VisualVarietyEngine
         # embutido em `cena` (evita duplicar instrução de unicidade no prompt).
 
-        essenciais = [self.APPEARANCE_MANDATE, brief_block, cena.strip()]
+        essenciais = [self.APPEARANCE_MANDATE, self.COMPOSITION_LOCK, brief_block, cena.strip()]
         if reference_block:
             essenciais.append(reference_block)
         if storyboard_block:
@@ -941,7 +1010,7 @@ class MediaFactory:
             if self._audio_ok(audio_path) and video_path and os.path.isfile(base_image):
                 duration = self._get_audio_duration(audio_path)
                 zoom = still_video_zoom_filter(self.canvas_width, self.canvas_height, int(duration * 25), 25)
-                recomposed = compose_still_with_overlay(
+                recomposed = self._compose_still_safe(
                     base_image, overlay_png, audio_path, video_path,
                     duration, self.canvas_width, self.canvas_height, zoom,
                 )
@@ -1039,7 +1108,7 @@ class MediaFactory:
         elif base_image and os.path.isfile(base_image) and os.path.isfile(overlay_png):
             duration = self._get_audio_duration(audio_path)
             zoom = still_video_zoom_filter(self.canvas_width, self.canvas_height, int(duration * 25), 25)
-            remuxed = compose_still_with_overlay(
+            remuxed = self._compose_still_safe(
                 base_image, overlay_png, audio_path, video_path,
                 duration, self.canvas_width, self.canvas_height, zoom,
             )
@@ -1258,7 +1327,7 @@ class MediaFactory:
             zoom = still_video_zoom_filter(
                 self.canvas_width, self.canvas_height, int(duration * 25), 25
             )
-            video_ok = compose_still_with_overlay(
+            video_ok = self._compose_still_safe(
                 base_candidate_path, overlay_png, audio_final_path,
                 video_candidate_path, duration,
                 self.canvas_width, self.canvas_height, zoom,
@@ -1283,11 +1352,10 @@ class MediaFactory:
     def regenerate_video_only(
         self, creative_data: dict, prior_assets: dict, feedback: str = ""
     ) -> dict:
-        """Regera movimento Kling mantendo imagem-base, copy e áudio aprovados."""
+        """Regera movimento Kling ou still estático, mantendo copy e áudio aprovados."""
         print(f"\n🎞️ [Fábrica v{MEDIA_FACTORY_VERSION}] Regerando somente vídeo...")
-        if not self.kling_key and not os.getenv("KLING_ACCESS_KEY"):
-            print("❌ Kling indisponível — vídeo não foi regerado.")
-            return prior_assets
+        if not self._kling_ready():
+            print("⏭️ Kling desligado — recompondo still estático.")
 
         self.preset_midia = creative_data.get("preset_midia") or resolve_channel_preset(
             creative_data.get("canal_veiculacao_selecionado", ""),
@@ -1324,6 +1392,28 @@ class MediaFactory:
             creative_data.get("link_conversao", self.url_conversao),
             [],
         )
+        if not self._kling_ready():
+            base_image = prior_assets.get("base_image_file") or prior_assets.get("static_image_file") or ""
+            if not os.path.isfile(base_image):
+                print("❌ Imagem-base ausente — still não foi recomposto.")
+                return prior_assets
+            duration = self._get_audio_duration(audio_path)
+            zoom = still_video_zoom_filter(
+                self.canvas_width, self.canvas_height, max(int(duration * 25), 75), 25
+            )
+            still_ok = self._compose_still_safe(
+                base_image, overlay_path, audio_path, video_path,
+                duration, self.canvas_width, self.canvas_height, zoom,
+            )
+            if not still_ok:
+                return prior_assets
+            return {
+                **prior_assets,
+                "commercial_video_file": video_path,
+                "video_regenerated": True,
+                "video_generation_mode": "static_fallback",
+            }
+
         generated_raw = self._generate_kling_video(prompt, raw_path, basename=basename)
         if not generated_raw or not os.path.isfile(generated_raw):
             return prior_assets
@@ -1424,19 +1514,21 @@ class MediaFactory:
 
         if "Vídeo" in formato_midia:
             video_generation_mode = "kling_native"
-            video_fallback_reason = (
-                "Kling n?o configurado: chave de API ausente."
-                if not (self.kling_key or os.getenv("KLING_ACCESS_KEY"))
-                else ""
-            )
-            print("🎬 Solicitando clipe Kling AI...")
-            video_bruto_path = (
-                self._generate_kling_video(
+            video_fallback_reason = ""
+            video_bruto_path = ""
+            if self._kling_ready():
+                print("🎬 Solicitando clipe Kling AI...")
+                video_bruto_path = self._generate_kling_video(
                     publicidade_prompt, names["kling_raw"], basename=names["basename"]
                 )
-                if (self.kling_key or os.getenv("KLING_ACCESS_KEY"))
-                else ""
-            )
+            else:
+                video_generation_mode = "static_fallback"
+                video_fallback_reason = (
+                    "Kling desligado: still gerado pelo Nano Banana Pro."
+                    if not self.kling_enabled
+                    else "Kling nao configurado: chave de API ausente."
+                )
+                print("⏭️ Kling desligado — still estático a partir do Nano Banana Pro...")
 
             if video_bruto_path and os.path.exists(video_bruto_path):
                 native_ok = False
@@ -1483,7 +1575,7 @@ class MediaFactory:
                 if self._audio_ok(audio_final_path):
                     duration = self._get_audio_duration(audio_final_path)
                     zoom = still_video_zoom_filter(self.canvas_width, self.canvas_height, int(duration * 25), 25)
-                    still_ok = compose_still_with_overlay(
+                    still_ok = self._compose_still_safe(
                         base_image_path, overlay_png, audio_final_path, video_output_path,
                         duration, self.canvas_width, self.canvas_height, zoom,
                     )
@@ -1543,7 +1635,7 @@ class MediaFactory:
             zoom = still_video_zoom_filter(
                 self.canvas_width, self.canvas_height, int(duration * 25), 25
             )
-            video_ok = compose_still_with_overlay(
+            video_ok = self._compose_still_safe(
                 base_image_path, overlay_png, audio_final_path,
                 video_output_path, duration,
                 self.canvas_width, self.canvas_height, zoom,
@@ -1569,6 +1661,10 @@ class MediaFactory:
         self, prompt: str, raw_output_path: str, basename: str = ""
     ) -> str:
         self.last_kling_error = ""
+        if not self.kling_enabled:
+            self.last_kling_error = "Kling desligado (KLING_ENABLED=false)."
+            print("⏭️ Kling desligado — API nao sera chamada.")
+            return ""
         if not self.kling_key and not os.getenv("KLING_ACCESS_KEY"):
             print("❌ Kling: KLING_API_KEY ausente no .env")
             return ""
@@ -2040,7 +2136,7 @@ class MediaFactory:
                 response = self.client.models.generate_content(
                     model=self.model_imagem,
                     contents=attempt_prompt,
-                    config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+                    config=resolve_image_generation_config(self.preset_midia),
                 )
                 candidates = getattr(response, "candidates", None) or []
                 if not candidates or not getattr(candidates[0], "content", None):

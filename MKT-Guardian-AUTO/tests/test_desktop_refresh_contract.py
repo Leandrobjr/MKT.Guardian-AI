@@ -37,9 +37,24 @@ class TestDesktopRefreshContract(unittest.TestCase):
         self.assertIn('"PUBLICADA"', self.source)
         self.assertNotIn("Ja publicada", self.source)
 
+
+    def test_enfileirar_geracao_nao_usa_campanha_inexistente(self):
+        start = self.source.index("async function requestCampaignCreation")
+        end = self.source.index("async function createPreview")
+        block = self.source[start:end]
+        self.assertNotIn("campaign.status", block)
+        self.assertNotIn("campaign.campaign_id", block)
+        self.assertIn("mkt_campaign_creation_requests", block)
+
     def test_aprovacao_forca_recarregamento_e_nao_esconde_campanha(self):
         self.assertIn("state.pendingCampaigns = null;", self.source)
         self.assertIn("await refreshData({ forceCampaigns: true });", self.source)
+
+    def test_preview_usa_video_com_controles_mesmo_quando_path_e_imagem(self):
+        self.assertIn("function resolvePlayableStoragePath", self.source)
+        self.assertIn('storagePath.replace(/\\.[a-zA-Z0-9]+$/, ".mp4")', self.source)
+        self.assertIn("media.controls = true", self.source)
+        self.assertIn("media.playsInline = true", self.source)
         self.assertIn("if (state.refreshInFlight && !forceCampaigns) return;", self.source)
         self.assertIn(
             'if (action === "APPROVE" && statusFilter.value === EDITORIAL_STATUS)',

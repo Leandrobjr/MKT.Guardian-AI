@@ -430,13 +430,6 @@ async function requestCampaignCreation(event) {
     );
     return;
   }
-  const republish = campaign.status === "PUBLICADA";
-  const confirmed = window.confirm(
-    republish
-      ? `Confirma a republicacao da campanha ${campaign.campaign_id} no Instagram?`
-      : `Confirma a publicacao da campanha ${campaign.campaign_id} no Instagram?`,
-  );
-  if (!confirmed) return;
   const mediaLabels = {
     imagem: "Imagem Estática Square (1080x1080)",
     video: "Vídeo Vertical Animado",
@@ -503,8 +496,29 @@ async function requestCampaignCreation(event) {
   }
 }
 
+async function resolvePlayableStoragePath(campaign) {
+  const storagePath = String(campaign.storage_path || "");
+  if (!storagePath) {
+    return "";
+  }
+  if (storagePath.toLowerCase().endsWith(".mp4")) {
+    return storagePath;
+  }
+  const videoPath = storagePath.replace(/\.[a-zA-Z0-9]+$/, ".mp4");
+  if (videoPath === storagePath) {
+    return storagePath;
+  }
+  const { data, error } = await state.supabase.storage
+    .from(campaign.storage_bucket || "mkt-campaign-assets")
+    .createSignedUrl(videoPath, 300);
+  if (!error && data?.signedUrl) {
+    return videoPath;
+  }
+  return storagePath;
+}
+
 async function createPreview(assetFrame, campaign) {
-  const storagePath = campaign.storage_path;
+  const storagePath = await resolvePlayableStoragePath(campaign);
   if (!storagePath) {
     const placeholder = document.createElement("p");
     placeholder.className = "asset-placeholder";
@@ -532,6 +546,7 @@ async function createPreview(assetFrame, campaign) {
   media.alt = `Prévia da campanha ${campaign.campaign_id}`;
   if (isVideo) {
     media.controls = true;
+    media.playsInline = true;
     media.preload = "metadata";
     media.addEventListener("ended", flushPendingCampaigns);
   }
@@ -739,8 +754,11 @@ async function requestPublication(campaign, button) {
     showMessage("Esta campanha não pode ser publicada automaticamente.", "error");
     return;
   }
+  const republish = campaign.status === "PUBLICADA";
   const confirmed = window.confirm(
-    `Confirma a publicação da campanha ${campaign.campaign_id} no Instagram?`,
+    republish
+      ? `Confirma a republicação da campanha ${campaign.campaign_id} no Instagram?`
+      : `Confirma a publicação da campanha ${campaign.campaign_id} no Instagram?`,
   );
   if (!confirmed) return;
   button.disabled = true;

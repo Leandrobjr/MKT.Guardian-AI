@@ -432,3 +432,100 @@ def format_nexo_prompt_block(frase: str, variant_titulo: str = "") -> str:
         "'prêmio/brinde/resgatar', ou vice-versa.\n"
         "- texto_card_notificacao: copie a frase acima com no máximo ajuste informal mínimo.\n"
     )
+
+
+_COMPLETED_LOSS = (
+    r"fez o pix",
+    r"enviou o pix",
+    r"enviou um pix",
+    r"enviou r\$",
+    r"transferiu r\$",
+    r"transferiu o valor",
+    r"perdeu r\$",
+    r"perdeu o valor",
+    r"sofreu um golpe",
+    r"caiu no golpe",
+)
+_HEDGE = re.compile(
+    r"\b(quase|ia|iria|estava prestes|antes de|pode|podem|podia)\b"
+)
+_PREVENTION = re.compile(
+    r"\b(detectou|detecta|alerta|alertou|evitou|antes que fosse tarde|nao chegou a)\b"
+)
+
+
+def _has_hedge(prefix: str) -> bool:
+    return bool(_HEDGE.search(prefix[-56:]))
+
+
+def completed_loss_spans(text: str) -> list[str]:
+    normalized = _norm(text)
+    found: list[str] = []
+    for pattern in _COMPLETED_LOSS:
+        for match in re.finditer(pattern, normalized):
+            if _has_hedge(normalized[: match.start()]):
+                continue
+            found.append(match.group(0))
+    return found
+
+
+def prevention_story_errors(roteiro: str) -> list[str]:
+    """O descritivo nao pode narrar o golpe como ja consumado."""
+    if not (roteiro or "").strip():
+        return []
+    hits = completed_loss_spans(roteiro)
+    if not hits:
+        return []
+    return [
+        "Roteiro narra perda ja consumada ("
+        + ", ".join(dict.fromkeys(hits))
+        + "); a campanha deve mostrar que o Guardian AI evitou o prejuizo."
+    ]
+
+
+def story_narration_outcome_errors(roteiro: str, narration: str) -> list[str]:
+    """Falha se o audio previne a perda e o descritivo afirma que ela ja ocorreu."""
+    errors = prevention_story_errors(roteiro)
+    if not errors:
+        return []
+    if narration and _PREVENTION.search(_norm(narration)):
+        return [
+            "Descritivo e narracao discordam do desfecho: o audio diz que o "
+            "Guardian AI evitou a perda, mas o roteiro afirma que a vitima ja "
+            "enviou o dinheiro ou sofreu o golpe."
+        ]
+    return errors
+
+
+def rewrite_completed_loss_to_prevention(text: str) -> str:
+    """Converte perda consumada em quase-golpe, sem inventar outro pretexto."""
+    if not text:
+        return text
+    rewritten = text
+    replacements = (
+        (r"\bfez o PIX urgente\b", "quase fez o PIX urgente"),
+        (r"\b(ela|ele)\s+fez o PIX\b", r"\1 quase fez o PIX"),
+        (r"\bfez o PIX\b", "quase fez o PIX"),
+        (r"\benviou o PIX\b", "quase enviou o PIX"),
+        (r"\benviou um PIX\b", "quase enviou um PIX"),
+        (r"\btransferiu R\$\b", "quase transferiu R$"),
+        (r"\btransferiu o valor\b", "quase transferiu o valor"),
+        (r"\bsofreu um golpe\b", "quase sofreu um golpe"),
+        (r"\bcaiu no golpe\b", "quase caiu no golpe"),
+        (r"\bperdeu R\$\b", "ia perder R$"),
+        (r"\bperdeu o valor transferido\b", "ia perder o valor transferido"),
+        (r"\bperdeu o valor enviado\b", "ia perder o valor enviado"),
+        (r"\bperdeu apenas o valor enviado\b", "ia perder apenas o valor enviado"),
+    )
+    for pattern, replacement in replacements:
+        rewritten = re.sub(pattern, replacement, rewritten, flags=re.IGNORECASE)
+    rewritten = re.sub(r"(?i)\b(?:quase\s+)+", "quase ", rewritten)
+    if prevention_story_errors(rewritten):
+        return rewritten
+    if rewritten != text and not _PREVENTION.search(_norm(rewritten)):
+        rewritten = (
+            rewritten.rstrip(" .")
+            + ". O Guardian AI detectou a ameaca e enviou um alerta imediato, "
+            "antes que o dinheiro saisse da conta."
+        )
+    return rewritten

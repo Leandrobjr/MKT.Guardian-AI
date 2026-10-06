@@ -325,7 +325,7 @@
       "Alternate main character gender across campaigns when narrative does not lock Mãe/Pai.",
       "The scam must be visible inside WhatsApp (message, link, code request).",
       "Product context is WhatsApp security only.",
-      "AD-SAFE: face, hands and phone fully visible in the TOP 65% of frame; keep the BOTTOM 30% simple/low-detail (plain wall or soft blur) for a text overlay added later."
+      "AD-SAFE: leave the TOP 22% empty for the headline; keep face, hands and the single smartphone fully visible in the MIDDLE band (22-65%); keep the BOTTOM 32% simple/low-detail for cards. Never place the face or phone under the headline or the lower cards."
     ],
     "proibicoes": [
       "NO peeling paint, cracked walls, dirty environments, stained clothes, extreme poverty aesthetics, or elitist luxury mansions.",

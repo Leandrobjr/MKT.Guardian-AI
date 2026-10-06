@@ -12,6 +12,7 @@ from typing import Any, Callable
 from PIL import Image
 
 from campaign_history import visual_hash
+from campaign_coherence import story_narration_outcome_errors
 
 
 _PLACEHOLDERS = {
@@ -374,11 +375,26 @@ def _recommended_stage_from_blocking(audit: CreativeAssetAudit, is_video: bool) 
         return "video"
     if codes & {"dimensao_invalida", "imagem_invalida"}:
         return "imagem"
-    if codes & {"cta_ausente", "cta_gramatica", "cta_publico_incoerente"}:
+    if codes & {"cta_ausente", "cta_gramatica", "cta_publico_incoerente", "desfecho_divergente"}:
         return "layout"
     if "asset_ausente" in codes:
         return "video" if is_video else "imagem"
     return "copy"
+
+
+
+def _audit_story_narration(audit: CreativeAssetAudit, creative_data: dict, assets: dict) -> None:
+    roteiro = str(creative_data.get("desenvolvimento_copy") or "")
+    narration = str(
+        assets.get("narration_script")
+        or creative_data.get("narration_script")
+        or ""
+    )
+    errors = story_narration_outcome_errors(roteiro, narration)
+    if not errors:
+        return
+    audit.recommended_stage = "copy"
+    audit.add_blocking("desfecho_divergente", errors[0])
 
 
 def audit_creative_assets(
@@ -395,6 +411,7 @@ def audit_creative_assets(
     config_for_variation = dict(config)
     config_for_variation["_asset_basename"] = assets.get("basename", "")
     _audit_cta(audit, creative_data)
+    _audit_story_narration(audit, creative_data, assets)
     _audit_media(audit, creative_data, config, assets, runner)
     _audit_visual_variation(audit, creative_data, config_for_variation, history)
     if visual_auditor is not None:

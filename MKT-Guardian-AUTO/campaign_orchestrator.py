@@ -46,6 +46,7 @@ from campaign_coherence import (
     is_gender_coherent,
     nexo_score,
     pick_coherent_gancho,
+    rewrite_completed_loss_to_prevention,
     _gender_from_personagem_field,
     _gender_from_roteiro,
     infer_recipient_gender,
@@ -1445,7 +1446,14 @@ class CampaignOrchestrator:
         creative_data = self._sanitize_headline_semantics(
             creative_data, campaign_ctx, config
         )
-        return self._sanitize_mechanism_claims(creative_data, config)
+        creative_data = self._sanitize_mechanism_claims(creative_data, config)
+        copy = creative_data.get("desenvolvimento_copy")
+        if isinstance(copy, str):
+            rewritten = rewrite_completed_loss_to_prevention(copy)
+            if rewritten != copy:
+                creative_data["desenvolvimento_copy"] = rewritten
+                print("Desfecho ajustado: quase-golpe evitado pelo Guardian AI.")
+        return creative_data
 
     def _generate_creative_data(
         self, config: dict, golpe_obj: dict, instrucoes_extras: str = ""
@@ -1604,6 +1612,11 @@ class CampaignOrchestrator:
             "- NÃO monitora grupos do WhatsApp — golpes em campanha devem ocorrer no chat do WhatsApp, não em grupos.\n"
             "- Nome da marca: sempre 'Guardian AI' (pronúncia em inglês).\n"
             "- NUNCA inclua URL, domínio ou guardian-ai.app na narração.\n\n"
+            "DESFECHO OBRIGATORIO DA HISTORIA:\n"
+            "- Conte um QUASE-GOLPE: a vitima recebeu a isca, mas o Guardian AI detectou e alertou ANTES da perda.\n"
+            "- PROIBIDO afirmar que a vitima ja fez o PIX, ja enviou o dinheiro, ja perdeu R$ ou ja sofreu o golpe concluido.\n"
+            "- Use quase enviou, ia transferir, antes de concluir.\n"
+            "- O descritivo (desenvolvimento_copy) deve ter o MESMO desfecho da narracao: prevencao, nao prejuizo consumado.\n\n"
             + (
                 f"REGRA DE CONSEQUÊNCIA DO GOLPE: {consequence_rule}\n"
                 f"EXPRESSÕES PROIBIDAS NESTA VARIANTE: {', '.join(forbidden_claims)}\n\n"

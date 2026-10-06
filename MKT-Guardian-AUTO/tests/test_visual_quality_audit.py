@@ -42,7 +42,7 @@ def _checks(score: int = 9) -> dict:
         for dimension in (
             "rosto", "maos", "celular", "texto", "logo", "contraste",
             "personagem", "cenario", "coerencia_publico",
-            "coerencia_roteiro", "cta", "canal",
+            "coerencia_roteiro", "overlay_cobertura", "cta", "canal",
         )
     }
 

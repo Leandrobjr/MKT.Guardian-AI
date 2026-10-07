@@ -158,6 +158,7 @@ class SupabaseCampaignBridge:
         campaign_id = self._validate_campaign_id(record.get("campaign_id", ""))
         asset_path = record.get("asset_path") or ""
         base_asset_path = record.get("base_asset_path") or ""
+        vertical_asset_path = record.get("vertical_asset_path") or ""
         storage = {
             "bucket": self.bucket,
             "storage_path": "",
@@ -178,6 +179,16 @@ class SupabaseCampaignBridge:
             base_storage = self.upload_asset(
                 campaign_id,
                 base_asset_path,
+                version=int(record.get("version", 0)),
+            )
+        vertical_storage = {
+            "bucket": self.bucket,
+            "storage_path": "",
+        }
+        if vertical_asset_path and os.path.isfile(os.path.realpath(vertical_asset_path)):
+            vertical_storage = self.upload_asset(
+                campaign_id,
+                vertical_asset_path,
                 version=int(record.get("version", 0)),
             )
 
@@ -202,6 +213,8 @@ class SupabaseCampaignBridge:
                 "asset_available": bool(asset_path),
                 "base_asset_available": bool(base_storage["storage_path"]),
                 "base_storage_path": base_storage["storage_path"],
+                "vertical_available": bool(vertical_storage["storage_path"]),
+                "vertical_storage_path": vertical_storage["storage_path"],
                 "qa": record.get("qa") or {},
                 "media_generation": record.get("media_generation") or {},
                 "narration": record.get("narration") or {},

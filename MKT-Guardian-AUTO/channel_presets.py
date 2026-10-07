@@ -180,6 +180,32 @@ def resolve_channel_preset(canal: str, midia: str) -> dict:
     })
 
 
+def resolve_vertical_companion_preset() -> dict:
+    """Preset 9:16 para Reels/TikTok gerado junto com a peca square."""
+    return _attach_composition_template({
+        "preset_id": "meta_reels",
+        "label": "Reels/TikTok 9:16 (still da campanha square)",
+        "width": 1080,
+        "height": 1920,
+        "aspect_ratio": "9:16",
+        "visual_ratio_hint": "Vertical 9:16 composition for Instagram/Facebook Reels.",
+        "copy_duration": "25-35 segundos de narração. Copy mais longa e explicativa.",
+        "copy_tone": "Tom pausado, confiável, focado em leitura.",
+        "eleven_speed": 0.88,
+        "eleven_stability": 0.60,
+        "eleven_style": 0.28,
+        "trilha_tipo": "corporativo",
+        "voice_volume": "1.40",
+        "track_volume_db": "-10dB",
+        "track_weight": "0.30",
+        "kling_duration": 10,
+        "kling_resolution": "720p",
+        "copy_max_chars": 520,
+        "target_narration_seconds": 32,
+        "video_slowdown": 1.35,
+    })
+
+
 def format_preset_summary(preset: dict) -> str:
     alvo = preset.get("target_narration_seconds")
     alvo_txt = f" | alvo ~{alvo}s" if alvo else ""

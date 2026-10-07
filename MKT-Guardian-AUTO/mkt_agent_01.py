@@ -14,7 +14,7 @@ from google.genai import types
 from env_loader import load_project_env
 
 from visual_variety import VisualVarietyEngine
-from channel_presets import resolve_channel_preset, format_preset_summary
+from channel_presets import format_preset_summary, resolve_channel_preset, resolve_vertical_companion_preset
 from build_info import MEDIA_FACTORY_VERSION, print_build_banner
 from video_motion import build_natural_frame_sequence, motion_prompt_suffix, still_video_zoom_filter
 from video_compositor import compile_kling_pipeline, compose_still_with_overlay
@@ -641,7 +641,10 @@ class MediaFactory:
 
     def _write_reframed_base(self, image_path: str) -> str:
         os.makedirs(self.work_dir, exist_ok=True)
-        output = os.path.join(self.work_dir, "base_reframed.jpg")
+        output = os.path.join(
+            self.work_dir,
+            f"base_reframed_{self.canvas_width}x{self.canvas_height}.jpg",
+        )
         self._reframe_source(image_path).save(output, "JPEG", quality=95)
         return output
 
@@ -936,7 +939,97 @@ class MediaFactory:
             "kling_raw": os.path.join(self.work_dir, f"{basename}_kling_raw.mp4"),
             "overlay_png": os.path.join(self.work_dir, f"{basename}_overlay.png"),
             "boomerang": os.path.join(self.work_dir, f"{basename}_boomerang.mp4"),
+            "vertical_image": os.path.join(self.output_dir, f"{basename}_9x16.jpg"),
+            "vertical_video": os.path.join(self.output_dir, f"{basename}_9x16.mp4"),
+            "vertical_overlay_png": os.path.join(self.work_dir, f"{basename}_overlay_9x16.png"),
         }
+
+
+    def _activate_preset(self, preset: dict) -> dict:
+        previous = {
+            "preset": self.preset_midia,
+            "width": self.canvas_width,
+            "height": self.canvas_height,
+        }
+        self.preset_midia = preset
+        self.canvas_width = self._positive_int_or_default(preset.get("width"), 1080)
+        self.canvas_height = self._positive_int_or_default(preset.get("height"), 1920)
+        return previous
+
+    def _restore_preset(self, previous: dict) -> None:
+        self.preset_midia = previous["preset"]
+        self.canvas_width = previous["width"]
+        self.canvas_height = previous["height"]
+
+    def _should_emit_vertical_companion(self) -> bool:
+        preset = self.preset_midia or {}
+        ratio = str(preset.get("aspect_ratio") or "")
+        width = int(preset.get("width") or self.canvas_width or 0)
+        height = int(preset.get("height") or self.canvas_height or 0)
+        return ratio in {"1:1", "1/1"} or (width > 0 and width == height)
+
+    def _produce_vertical_companion(
+        self,
+        *,
+        base_image: str,
+        audio: str,
+        names: dict,
+        headline: str,
+        alerta: str,
+        solucao: str,
+        cta: str,
+        url: str,
+        frases: list[str],
+    ) -> dict:
+        if not self._should_emit_vertical_companion() or not os.path.isfile(base_image):
+            return {}
+        previous = self._activate_preset(resolve_vertical_companion_preset())
+        try:
+            vertical_image = names["vertical_image"]
+            vertical_video = names["vertical_video"]
+            self._apply_pillow_layout(
+                base_image,
+                vertical_image,
+                headline,
+                alerta,
+                solucao,
+                cta,
+                url,
+                frases,
+            )
+            video_ok = False
+            if self._audio_ok(audio):
+                overlay_png = names["vertical_overlay_png"]
+                self._compose_overlay_png(
+                    overlay_png, headline, alerta, solucao, cta, url, frases
+                )
+                duration = self._get_audio_duration(audio)
+                zoom = still_video_zoom_filter(
+                    self.canvas_width, self.canvas_height, int(duration * 25), 25
+                )
+                video_ok = self._compose_still_safe(
+                    base_image,
+                    overlay_png,
+                    audio,
+                    vertical_video,
+                    duration,
+                    self.canvas_width,
+                    self.canvas_height,
+                    zoom,
+                )
+                if not video_ok:
+                    self._compile_still_video(vertical_image, audio, vertical_video)
+                    video_ok = os.path.isfile(vertical_video)
+            print(
+                f"📱 Companion 9:16: {os.path.basename(vertical_image)} "
+                f"video={'ok' if video_ok else 'sem audio'}"
+            )
+            return {
+                "vertical_image_file": vertical_image if os.path.isfile(vertical_image) else "",
+                "vertical_video_file": vertical_video if video_ok and os.path.isfile(vertical_video) else "",
+            }
+        finally:
+            self._restore_preset(previous)
 
     def _audio_ok(self, path: str, min_bytes: int = 5000) -> bool:
         return os.path.isfile(path) and os.path.getsize(path) >= min_bytes
@@ -1036,11 +1129,28 @@ class MediaFactory:
             return prior_assets
 
         print("✅ Overlay recomposto com quebra de texto nos cards.")
+        basename = prior_assets.get("basename") or "camp"
+        companion = self._produce_vertical_companion(
+            base_image=base_image if base_image and os.path.isfile(str(base_image)) else "",
+            audio=audio_path,
+            names={
+                "vertical_image": os.path.join(self.output_dir, f"{basename}_9x16.jpg"),
+                "vertical_video": os.path.join(self.output_dir, f"{basename}_9x16.mp4"),
+                "vertical_overlay_png": os.path.join(self.work_dir, f"{basename}_overlay_9x16.png"),
+            },
+            headline=ov["headline"],
+            alerta=ov["alerta"],
+            solucao=ov["solucao"],
+            cta=ov["cta"],
+            url=ov["url"],
+            frases=ov["frases_destaque"],
+        )
         return {
             **prior_assets,
             "static_image_file": final_image or prior_assets.get("static_image_file"),
             "commercial_video_file": video_path if os.path.isfile(str(video_path)) else prior_assets.get("commercial_video_file"),
             "recomposed": True,
+            **companion,
         }
 
     def _build_narration_for_tts(self, creative_data: dict) -> str:
@@ -1590,6 +1700,17 @@ class MediaFactory:
                     headline, alerta_texto, solucao_texto, cta_texto, url_conversao, frases_destaque,
                 )
 
+            companion = self._produce_vertical_companion(
+                base_image=base_image_path,
+                audio=audio_final_path,
+                names=names,
+                headline=headline,
+                alerta=alerta_texto,
+                solucao=solucao_texto,
+                cta=cta_texto,
+                url=url_conversao,
+                frases=frases_destaque,
+            )
             return {
                 "basename": names["basename"],
                 "audio_file": audio_final_path,
@@ -1604,6 +1725,7 @@ class MediaFactory:
                 "video_fallback_reason": video_fallback_reason,
                 "narration_script": getattr(self, "last_narration_script", ""),
                 **visual_selection,
+                **companion,
             }
 
         print("🖼️ Fluxo de imagem estática...")
@@ -1645,6 +1767,17 @@ class MediaFactory:
             else:
                 print("⚠️ FFmpeg falhou ao gerar MP4 estático.")
 
+        companion = self._produce_vertical_companion(
+            base_image=base_image_path,
+            audio=audio_final_path,
+            names=names,
+            headline=headline,
+            alerta=alerta_texto,
+            solucao=solucao_texto,
+            cta=cta_texto,
+            url=url_conversao,
+            frases=frases_destaque,
+        )
         return {
             "basename": names["basename"],
             "audio_file": audio_final_path,
@@ -1655,6 +1788,7 @@ class MediaFactory:
             "tts_provider": getattr(self, "last_tts_provider", ""),
             "narration_script": getattr(self, "last_narration_script", ""),
             **visual_selection,
+            **companion,
         }
 
     def _generate_kling_video(

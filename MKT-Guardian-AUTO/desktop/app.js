@@ -583,6 +583,18 @@ function isApprovedForPublication(campaign) {
   return PUBLISHABLE_STATUSES.has(campaign.status);
 }
 
+function verticalStoragePath(campaign) {
+  return String(campaign.metadata?.vertical_storage_path || "").trim();
+}
+
+function exportableStoragePath(campaign) {
+  return verticalStoragePath(campaign) || String(campaign.storage_path || "");
+}
+
+function canExportVertical(campaign) {
+  return isApprovedForPublication(campaign) && Boolean(verticalStoragePath(campaign));
+}
+
 function canExportTikTok(campaign) {
   return isApprovedForPublication(campaign) && isTikTokCampaign(campaign);
 }
@@ -722,7 +734,7 @@ async function requestEditorialDecision(campaign, action, button) {
 async function exportTikTokAsset(campaign, button) {
   button.disabled = true;
   try {
-    const storagePath = campaign.storage_path;
+    const storagePath = exportableStoragePath(campaign);
     if (!storagePath) {
       showMessage("Esta campanha ainda n\u00e3o tem arquivo para exportar.", "error");
       return;
@@ -799,6 +811,7 @@ function campaignRenderSignature(campaigns) {
       campaign.metadata?.qa?.overall_score,
       campaign.metadata?.media_generation?.mode,
       campaign.metadata?.media_generation?.fallback_reason,
+      campaign.metadata?.vertical_storage_path,
     ]),
   );
 }
@@ -862,7 +875,9 @@ function renderCampaigns(campaigns) {
       mediaStatus.textContent = `V\u00eddeo em fallback est\u00e1tico: ${mediaGeneration.fallback_reason || "movimento Kling indispon\u00edvel."}`;
       mediaStatus.classList.add("media-warning");
     } else if (mediaGeneration.mode === "kling_native") {
-      mediaStatus.textContent = "V\u00eddeo animado gerado pelo Kling.";
+      mediaStatus.textContent = "Vídeo animado gerado pelo Kling.";
+    } else if (campaign.metadata?.vertical_available || verticalStoragePath(campaign)) {
+      mediaStatus.textContent = "Feed 1:1 pronto. Vertical 9:16 disponível para Reels/TikTok.";
     } else {
       mediaStatus.textContent = "";
     }
@@ -883,6 +898,7 @@ function renderCampaigns(campaigns) {
     );
 
     const button = card.querySelector(".publish-button");
+    const exportVerticalButton = card.querySelector(".export-vertical-button");
     const showPublish = canRequestPublication(campaign) || canExportTikTok(campaign);
     button.classList.toggle("hidden", !showPublish);
     if (canExportTikTok(campaign)) {
@@ -899,6 +915,13 @@ function renderCampaigns(campaigns) {
       button.disabled = false;
     } else {
       button.disabled = true;
+    }
+    const showVerticalExport = canExportVertical(campaign);
+    exportVerticalButton.classList.toggle("hidden", !showVerticalExport);
+    if (showVerticalExport) {
+      exportVerticalButton.textContent = " Exportar 9:16 Reels/TikTok\;
+ exportVerticalButton.disabled = false;
+      exportVerticalButton.addEventListener("click", () => void exportTikTokAsset(campaign, exportVerticalButton));
     }
     const assetFrame = card.querySelector(".asset-frame");
     campaignList.append(card);

@@ -80,6 +80,20 @@ class CampaignCatalog:
             return os.path.abspath(candidate)
         return ""
 
+    def _vertical_asset_path(self, assets: dict, previous: dict) -> str:
+        candidates = (
+            assets.get("vertical_video_file"),
+            assets.get("vertical_image_file"),
+            previous.get("vertical_asset_path"),
+        )
+        for candidate in candidates:
+            if not isinstance(candidate, str) or not candidate.strip():
+                continue
+            if candidate.upper() in {"N/A", "FALHOU", "NÃO SOLICITADO", "NÃO SOLICITADA"}:
+                continue
+            return os.path.abspath(candidate) if os.path.exists(candidate) else candidate
+        return ""
+
     def _record(
         self,
         campaign_id: str,
@@ -141,6 +155,7 @@ class CampaignCatalog:
             "canal": _safe_text(config.get("canal")),
             "midia": _safe_text(config.get("midia") or creative_data.get("tipo_midia_selecionada")),
             "asset_path": self._asset_path(assets, config) or _safe_text(previous.get("asset_path")),
+            "vertical_asset_path": self._vertical_asset_path(assets, previous),
             "base_asset_path": _safe_text(
                 assets.get("base_image_file") or previous.get("base_asset_path"),
                 1000,
@@ -179,6 +194,7 @@ class CampaignCatalog:
                 "mode": _safe_text(assets.get("video_generation_mode"), 80),
                 "fallback_reason": _safe_text(assets.get("video_fallback_reason"), 500),
                 "requested_video": "video" in _safe_text(config.get("midia")).casefold().replace("?", "i"),
+                "vertical_available": bool(self._vertical_asset_path(assets, previous)),
             },
             "qa": {
                 "multimodal_available": bool(qa_evidence.get("multimodal_available")),

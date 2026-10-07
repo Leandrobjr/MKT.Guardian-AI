@@ -61,6 +61,11 @@ class TestDesktopRefreshContract(unittest.TestCase):
             self.source,
         )
 
+    def test_desktop_exporta_companion_vertical(self):
+        self.assertIn("function canExportVertical", self.source)
+        self.assertIn("function verticalStoragePath", self.source)
+        self.assertIn("export-vertical-button", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -41,8 +41,15 @@ DEFAULT_PRICES_BRL = {
     "gemini_image_2k_pro": 0.65,
     "gemini_text_copy": 0.05,
     "gemini_qa_vision": 0.08,
+    # Modelo principal desde 2026-12-11: Haiku 5.5 via OpenCode
+    # (US$ 0,10/US$ 0,50 por milhão de tokens, mesma faixa do Luna).
+    # Valor conservador por chamada de roteiro/QA, não fatura.
     "opencode_text": 0.10,
     "opencode_vision": 0.15,
+    # Lapidação de vencedor com Sonnet 5.5 (~US$ 2/US$ 10 por
+    # milhão): medido US$ 0,01487 num roteiro do teste cego de
+    # 2026-12-11, cerca de R$ 0,08 a ~R$ 5,50/US$. Só com aprovação.
+    "opencode_polish_text": 0.08,
     "chirp_tts_1000_chars": 0.09,
     # Estimativa: US$ 0,08 por 1.000 caracteres (v4) x ~R$ 5,50/US$.
     "elevenlabs_tts_1000_chars": 0.44,

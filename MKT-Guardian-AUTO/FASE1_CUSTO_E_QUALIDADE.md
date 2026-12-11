@@ -1,6 +1,6 @@
 # Fase 1 — Custo travado e qualidade do criativo definida
 
-**Para o LEANDRO, em linguagem simples. Data: 09/12/2026, atualizado em 11/12/2026 (narração aprovada). Só Guardian-AI. Sem campanha publicada ainda. Orçamento: R$ 200/mês.**
+**Para o LEANDRO, em linguagem simples. Data: 09/12/2026, atualizado em 11/12/2026 (narração aprovada e modelo de roteiro Haiku 5.5). Só Guardian-AI. Sem campanha publicada ainda. Orçamento: R$ 200/mês.**
 
 ## O que mudou, em 1 minuto
 
@@ -20,7 +20,7 @@
 **O que já existia e eu confirmei no código:**
 - Kling já vinha desligado por padrão (`KLING_ENABLED=false`). O problema era: bastava ligar para pagar tudo de novo, sem cache e sem teto.
 - Não existia registro de custo por criativo, teto de gasto, nem log de tokens. O único freio era o saldo da Kling e o limite de 3 revisões — e cada revisão refazia tudo do zero.
-- O modelo de texto/visão principal hoje é o GPT-6 Luna via OpenCode, não o DeepSeek. O DeepSeek só aparece no README e nos logs antigos. O Gemini é o fallback.
+- O modelo de texto/visão principal era o GPT-6 Luna via OpenCode (não o DeepSeek, que só aparece no README e nos logs antigos). Em 11/12/2026 ele foi trocado pelo Haiku 5.5 — ver seção 2.2. O Gemini é o fallback.
 
 **Os 5 maiores vazamentos encontrados (auditoria completa no relatório da Fase 1):**
 1. O loop de revisões multiplica tudo — até 4 vezes o custo de 1 criativo, sem reaproveitar nada aprovado.
@@ -92,6 +92,15 @@ No `.env`, coloque `MKT_ALLOW_KLING=true` e o id da campanha em `MKT_KLING_APPRO
 
 **Regras gravadas no código:** `[urgent]`/`[rushed]` no início e `[slowly]` em qualquer lugar são removidos automaticamente antes de gerar (`sanitize_elevenlabs_text`). Sem `faster-whisper`/`ffmpeg` no ambiente, as checagens viram aviso, não erro — a auditoria não quebra.
 
+
+
+## 2.2 Modelo de roteiro — Haiku 5.5 principal, Sonnet 5.5 só para vencedor (11/12/2026)
+
+**O que foi decidido:** em teste cego com o mesmo tema (idosos + falsa central bancária), os três modelos disponíveis no OpenCode do LEANDRO geraram o roteiro sem identificação: Haiku 5.5 (22/25 no texto), Sonnet 5.5 (24/25) e GPT-6 Luna (21/25). O LEANDRO escolheu o roteiro do **Haiku 5.5** e aprovou: Haiku é o modelo principal da fábrica; o Sonnet 5.5 fica só para lapidar criativo que já provou resultado, nunca como padrão automático. O Gemini 4 Hydrogen não está disponível no OpenCode dele, e o Sonnet 5 está desativado no workspace — o 5.5 funciona.
+
+**Custo medido no teste (1 roteiro):** Luna US$ 0,00060; Haiku US$ 0,00097 (preço de lista, cobrado via plano Go); Sonnet 5.5 US$ 0,01487 — cerca de 15 vezes o Haiku. Por milhão de tokens: Haiku e Luna US$ 0,10 de entrada / US$ 0,50 de saída; Sonnet cerca de US$ 2 / US$ 10. Ou seja, trocar Luna por Haiku não aumenta o custo.
+
+**Onde entrou no código:** `opencode_client.py` — padrão `OPENCODE_MODEL=claude-haiku-5-5` e nova variável `OPENCODE_POLISH_MODEL=claude-sonnet-5-5` (só configurável; nenhum fluxo usa sozinho). O Haiku responde no endpoint Go; o Sonnet 5.5 não está incluído no Go, então, quando o Go responde que o modelo não está incluído, o código tenta automaticamente o endpoint Zen (`https://opencode.ai/zen/v1/chat/completions`). Modelos GPT-6/GPT-5 configurados manualmente continuam pela Responses API. Na trava de custo, entrou `opencode_polish_text` (R$ 0,08 estimado por lapidação).
 
 ## 3. Controle de custo por criativo — como usar
 

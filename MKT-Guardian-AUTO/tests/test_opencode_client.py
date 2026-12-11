@@ -1,4 +1,4 @@
-"""Testes do roteamento OpenCode/GPT-6 Luna com fallback Gemini."""
+"""Testes do roteamento OpenCode (Haiku padrao) com fallback Gemini."""
 
 import os
 import sys
@@ -9,6 +9,10 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from opencode_client import (
+    DEFAULT_OPENCODE_MODEL,
+    DEFAULT_OPENCODE_POLISH_MODEL,
+    OPENCODE_CHAT_URL,
+    OPENCODE_ZEN_CHAT_URL,
     AIResponse,
     HybridAIClient,
     OpenCodeClient,
@@ -17,10 +21,14 @@ from opencode_client import (
 
 
 class _FakeHTTPResponse:
-    def __init__(self, payload):
+    def __init__(self, payload, status_code=200, text=""):
         self.payload = payload
+        self.status_code = status_code
+        self.text = text
 
     def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
         return None
 
     def json(self):
@@ -58,6 +66,7 @@ def _client(model: str) -> OpenCodeClient:
     client.base_url = "https://opencode.example/v1/chat/completions"
     client.responses_url = "https://opencode.example/v1/responses"
     client.model = model
+    client.polish_model = DEFAULT_OPENCODE_POLISH_MODEL
     client.session_id = "test-session"
     client.timeout = 120
     return client
@@ -132,6 +141,66 @@ class TestOpenCodeClient(unittest.TestCase):
         ):
             result = client.complete("QA da peca.")
         self.assertEqual(result.text, "nota 9")
+
+    def test_padrao_haiku_e_polish_sonnet(self):
+        self.assertEqual(DEFAULT_OPENCODE_MODEL, "claude-haiku-5-5")
+        self.assertEqual(DEFAULT_OPENCODE_POLISH_MODEL, "claude-sonnet-5-5")
+        with patch("opencode_client.load_project_env", return_value=None), patch.dict(
+            os.environ, {"OPENCODE_API_KEY": "secret"}, clear=True
+        ):
+            client = OpenCodeClient()
+        self.assertEqual(client.model, "claude-haiku-5-5")
+        self.assertEqual(client.polish_model, "claude-sonnet-5-5")
+        self.assertEqual(client.base_url, OPENCODE_CHAT_URL)
+
+    def test_override_env_modelo_e_polish(self):
+        env = {
+            "OPENCODE_API_KEY": "secret",
+            "OPENCODE_MODEL": "gpt-6-luna",
+            "OPENCODE_POLISH_MODEL": "claude-sonnet-5-5",
+        }
+        with patch("opencode_client.load_project_env", return_value=None), patch.dict(
+            os.environ, env, clear=True
+        ):
+            client = OpenCodeClient()
+        self.assertEqual(client.model, "gpt-6-luna")
+        self.assertEqual(client.polish_model, "claude-sonnet-5-5")
+
+    def test_fallback_go_para_zen_modelo_nao_incluido(self):
+        client = _client("claude-sonnet-5-5")
+        client.base_url = OPENCODE_CHAT_URL
+        erro_go = _FakeHTTPResponse(
+            {},
+            status_code=400,
+            text="Model claude-sonnet-5-5 isn't included in OpenCode Go.",
+        )
+        ok_zen = _FakeHTTPResponse(
+            {"choices": [{"message": {"content": "lapidado"}}]}
+        )
+        with patch(
+            "opencode_client.requests.post", side_effect=[erro_go, ok_zen]
+        ) as post:
+            result = client.complete("Lapidate o roteiro vencedor.")
+        self.assertEqual(result.text, "lapidado")
+        self.assertEqual(result.model, "claude-sonnet-5-5")
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args_list[0].args[0], OPENCODE_CHAT_URL)
+        self.assertEqual(post.call_args_list[1].args[0], OPENCODE_ZEN_CHAT_URL)
+
+    def test_haiku_usa_chat_no_go_sem_fallback(self):
+        client = _client("claude-haiku-5-5")
+        client.base_url = OPENCODE_CHAT_URL
+        with patch(
+            "opencode_client.requests.post",
+            return_value=_FakeHTTPResponse(
+                {"choices": [{"message": {"content": "roteiro"}}]}
+            ),
+        ) as post:
+            result = client.complete("Crie o roteiro.")
+        self.assertEqual(result.text, "roteiro")
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(post.call_args.args[0], OPENCODE_CHAT_URL)
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "claude-haiku-5-5")
 
     def test_fallback_gemini_quando_opencode_falha(self):
         gemini = _FakeGeminiClient()

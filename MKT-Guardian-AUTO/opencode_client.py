@@ -13,8 +13,17 @@ import requests
 from env_loader import load_project_env
 
 OPENCODE_CHAT_URL = "https://opencode.ai/zen/go/v1/chat/completions"
+# Endpoint Zen (fora do plano Go): modelos como o Sonnet 5.5 so
+# funcionam aqui. Verificado em 2026-12-11 com chamadas reais.
+OPENCODE_ZEN_CHAT_URL = "https://opencode.ai/zen/v1/chat/completions"
 OPENCODE_RESPONSES_URL = "https://opencode.ai/zen/v1/responses"
-DEFAULT_OPENCODE_MODEL = "gpt-6-luna"
+# Decisao do LEANDRO em 2026-12-11, apos teste cego de roteiro
+# (idosos + falsa central): Haiku 5.5 e o modelo principal, na
+# mesma faixa de preco do GPT-6 Luna (US$ 0,10/US$ 0,50 por milhao
+# de tokens), com roteiro melhor no teste. Sonnet 5.5 fica so para
+# lapidar criativo vencedor, nunca como padrao automatico.
+DEFAULT_OPENCODE_MODEL = "claude-haiku-5-5"
+DEFAULT_OPENCODE_POLISH_MODEL = "claude-sonnet-5-5"
 _RESPONSES_PREFIXES = ("gpt-6", "gpt-5", "grok-", "muse-spark")
 
 
@@ -30,7 +39,7 @@ class OpenCodeClientError(RuntimeError):
 
 
 class OpenCodeClient:
-    """Cliente OpenCode Zen: GPT-6 Luna (Responses) e chat/completions legado."""
+    """Cliente OpenCode: Haiku 5.5 (chat) padrao; Luna via Responses se configurado."""
 
     def __init__(self) -> None:
         load_project_env()
@@ -39,7 +48,17 @@ class OpenCodeClient:
         self.responses_url = os.getenv(
             "OPENCODE_RESPONSES_URL", OPENCODE_RESPONSES_URL
         ).strip()
-        self.model = os.getenv("OPENCODE_MODEL", DEFAULT_OPENCODE_MODEL).strip()
+        self.model = (
+            os.getenv("OPENCODE_MODEL", DEFAULT_OPENCODE_MODEL).strip()
+            or DEFAULT_OPENCODE_MODEL
+        )
+        # Modelo de lapidacao de criativo vencedor (Sonnet 5.5).
+        # Apenas configuravel: nenhum fluxo usa automaticamente
+        # sem aprovacao do LEANDRO.
+        self.polish_model = (
+            os.getenv("OPENCODE_POLISH_MODEL", DEFAULT_OPENCODE_POLISH_MODEL).strip()
+            or DEFAULT_OPENCODE_POLISH_MODEL
+        )
         self.session_id = os.getenv("OPENCODE_SESSION_ID", "").strip() or uuid.uuid4().hex
         self.timeout = max(
             10,
@@ -53,6 +72,15 @@ class OpenCodeClient:
     def _uses_responses_api(self) -> bool:
         model = self.model.casefold()
         return any(model.startswith(prefix) for prefix in _RESPONSES_PREFIXES)
+
+    @staticmethod
+    def _is_model_not_included(body: str) -> bool:
+        normalized = (body or "").casefold().replace("\u2019", "'")
+        return (
+            "isn't included" in normalized
+            or "isnt included" in normalized
+            or "not included in opencode go" in normalized
+        )
 
     @staticmethod
     def _content_text(content: Any) -> str:
@@ -128,25 +156,48 @@ class OpenCodeClient:
         if system_instruction.strip():
             messages.append({"role": "system", "content": system_instruction})
         messages.append({"role": "user", "content": content})
-        try:
-            response = requests.post(
-                self.base_url,
-                headers=self._headers(),
-                json={
-                    "model": self.model,
-                    "messages": messages,
-                    "temperature": 0.0,
-                    "stream": False,
-                },
-                timeout=self.timeout,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            choices = payload.get("choices") or []
-            message = choices[0].get("message") if choices else {}
-            text = self._content_text((message or {}).get("content"))
-        except (OSError, ValueError, requests.RequestException) as exc:
-            raise OpenCodeClientError(f"Falha na chamada OpenCode: {exc}") from exc
+        payload_body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.0,
+            "stream": False,
+        }
+        urls = [self.base_url]
+        # Fallback Go -> Zen: o Sonnet 5.5 nao esta incluido no
+        # plano Go e so responde no endpoint Zen. So tenta o Zen
+        # quando o endpoint primario e o Go padrao e o erro diz
+        # que o modelo nao esta incluido nele.
+        if self.base_url == OPENCODE_CHAT_URL:
+            urls.append(OPENCODE_ZEN_CHAT_URL)
+        text = ""
+        last_exc: Exception | None = None
+        for index, url in enumerate(urls):
+            try:
+                response = requests.post(
+                    url,
+                    headers=self._headers(),
+                    json=payload_body,
+                    timeout=self.timeout,
+                )
+                if (
+                    index + 1 < len(urls)
+                    and response.status_code in (400, 403, 404)
+                    and self._is_model_not_included(getattr(response, "text", ""))
+                ):
+                    continue
+                response.raise_for_status()
+                payload = response.json()
+                choices = payload.get("choices") or []
+                message = choices[0].get("message") if choices else {}
+                text = self._content_text((message or {}).get("content"))
+                break
+            except (OSError, ValueError, requests.RequestException) as exc:
+                last_exc = exc
+                break
+        if last_exc is not None:
+            raise OpenCodeClientError(
+                f"Falha na chamada OpenCode: {last_exc}"
+            ) from last_exc
         if not text.strip():
             raise OpenCodeClientError("OpenCode retornou resposta vazia.")
         return AIResponse(text=text, provider="opencode", model=self.model)
@@ -193,7 +244,7 @@ class OpenCodeClient:
 
 
 class HybridAIClient:
-    """Usa GPT-6 Luna no OpenCode primeiro e Gemini como fallback controlado."""
+    """Usa o modelo OpenCode configurado primeiro e Gemini como fallback controlado."""
 
     def __init__(
         self,

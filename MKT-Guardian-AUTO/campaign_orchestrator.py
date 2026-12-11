@@ -1858,6 +1858,7 @@ class CampaignOrchestrator:
             visual_auditor=self.visual_quality_auditor,
         )
         visual_quality = audit.metrics.get("visual_quality") or {}
+        ruler = audit.metrics.get("creative_ruler") or {}
         assets_resultado["qa_evidence"] = {
             "multimodal_available": bool(
                 visual_quality.get("enabled") and not visual_quality.get("skipped")
@@ -1865,6 +1866,11 @@ class CampaignOrchestrator:
             "multimodal_passed": bool(
                 audit.metrics.get("qa_multimodal_passed")
             ),
+            "creative_ruler_passed": bool(
+                audit.metrics.get("creative_ruler_passed")
+            ),
+            "creative_ruler_total": ruler.get("total"),
+            "creative_ruler_scores": ruler.get("scores"),
             "overall_score": visual_quality.get("overall_score"),
             "model": visual_quality.get("model", ""),
         }
@@ -2949,6 +2955,23 @@ class CampaignOrchestrator:
                         error_message="QA multimodal obrigatória não aprovada.",
                     )
                     print("❌ Publicação bloqueada: QA multimodal obrigatória não aprovada.")
+                    return
+                # Fase 1 — régua do criativo: última trava antes de publicar.
+                # Se a evidência da régua estiver ausente (campanha antiga),
+                # não bloqueia aqui: o bloqueio já acontece na auditoria
+                # (_audit_assets_before_approval). Só bloqueia reprovação explícita.
+                if qa_evidence.get("creative_ruler_passed") is False:
+                    self._catalog_update(
+                        campaign_id,
+                        "ERRO_PUBLICACAO",
+                        config,
+                        creative_data,
+                        assets_resultado,
+                        revision=revisao,
+                        platform="Instagram",
+                        error_message="Régua do criativo reprovada (mínimo 22/30).",
+                    )
+                    print("❌ Publicação bloqueada: régua do criativo reprovada.")
                     return
                 if not self.catalog.can_publish(campaign_id):
                     self._catalog_update(

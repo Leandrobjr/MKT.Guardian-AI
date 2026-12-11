@@ -12,3 +12,7 @@ __pycache__/
 *.odt#
 .~lock.*
 .DS_Store
+
+# --- Fase 1: trilhas sonoras (MP3 fora do Git, vão para o Supabase Storage) ---
+MKT-Guardian-AUTO/trilhas_sonoras/*.mp3
+MKT-Guardian-AUTO/trilhas_sonoras/**/*.mp3

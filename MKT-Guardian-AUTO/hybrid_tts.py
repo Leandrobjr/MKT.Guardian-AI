@@ -1,4 +1,11 @@
-"""Roteamento híbrido de TTS entre Google Chirp 3 HD e ElevenLabs."""
+"""Roteamento híbrido de TTS: ElevenLabs v4 (padrão aprovado) e Chirp.
+
+Narração oficial aprovada pelo LEANDRO em 2026-12-11:
+ElevenLabs, modelo eleven_v4, voz QttbagfgqUCm9K0VgUyT,
+stability 0.65, similarity_boost 0.9, style 0.25.
+Chirp continua como alternativa explícita (AUDIO_TTS_MODE=chirp),
+sem fallback automático: qualidade não cai em silêncio.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +15,25 @@ from dataclasses import dataclass
 from typing import Any
 
 import requests
+
+try:
+    from narration_qa import (
+        APPROVED_MODEL_ID,
+        APPROVED_SIMILARITY_BOOST,
+        APPROVED_STABILITY,
+        APPROVED_STYLE,
+        APPROVED_VOICE_ID,
+        sanitize_elevenlabs_text,
+    )
+except Exception:  # pragma: no cover - narration_qa é do próprio projeto
+    APPROVED_VOICE_ID = "QttbagfgqUCm9K0VgUyT"
+    APPROVED_MODEL_ID = "eleven_v4"
+    APPROVED_STABILITY = 0.65
+    APPROVED_SIMILARITY_BOOST = 0.9
+    APPROVED_STYLE = 0.25
+
+    def sanitize_elevenlabs_text(text: str) -> str:
+        return str(text or "").strip()
 
 CHIRP_ENDPOINT = "https://texttospeech.googleapis.com/v1/text:synthesize"
 ELEVENLABS_ENDPOINT = "https://api.elevenlabs.io/v1/text-to-speech"
@@ -92,6 +118,14 @@ class GoogleChirpProvider:
     def synthesize(self, text: str, output_path: str, _preset: dict) -> str:
         if not self.configured:
             raise TTSProviderError("Chirp: GOOGLE_CLOUD_TTS_API_KEY ausente")
+        clean = str(text or "").strip()
+        # SSML so vale em requisicao sincrona (o nosso caso) e o Chirp 3 HD
+        # aceita as tags speak/say-as/p/s/phoneme/sub/break/audio/prosody/
+        # voice nesse modo, segundo a documentacao do Google Cloud.
+        # Texto comum continua indo como "text", como antes.
+        speech_input = (
+            {"ssml": clean} if clean.startswith("<speak>") else {"text": text}
+        )
         response = self.session.post(
             CHIRP_ENDPOINT,
             headers={
@@ -99,7 +133,7 @@ class GoogleChirpProvider:
                 "X-Goog-Api-Key": self.api_key,
             },
             json={
-                "input": {"text": text},
+                "input": speech_input,
                 "voice": {
                     "languageCode": "pt-BR",
                     "name": self.voice,
@@ -128,13 +162,13 @@ class ElevenLabsProvider:
         self,
         api_key: str,
         voice_id: str,
-        model_id: str = "eleven_multilingual_v2",
+        model_id: str = APPROVED_MODEL_ID,
         *,
         session: Any = requests,
     ) -> None:
         self.api_key = (api_key or "").strip()
         self.voice_id = (voice_id or "").strip()
-        self.model_id = (model_id or "eleven_multilingual_v2").strip()
+        self.model_id = (model_id or APPROVED_MODEL_ID).strip()
         self.session = session
 
     @property
@@ -143,9 +177,11 @@ class ElevenLabsProvider:
 
     def _request(self, text: str, preset: dict, include_speed: bool) -> Any:
         settings = {
-            "stability": float(preset.get("eleven_stability", 0.4)),
-            "similarity_boost": 0.9,
-            "style": float(preset.get("eleven_style", 0.45)),
+            "stability": float(preset.get("eleven_stability", APPROVED_STABILITY)),
+            "similarity_boost": float(
+                preset.get("eleven_similarity_boost", APPROVED_SIMILARITY_BOOST)
+            ),
+            "style": float(preset.get("eleven_style", APPROVED_STYLE)),
         }
         speed = float(preset.get("eleven_speed", 1.0))
         if include_speed and abs(speed - 1.0) > 0.01:
@@ -168,6 +204,9 @@ class ElevenLabsProvider:
     def synthesize(self, text: str, output_path: str, preset: dict) -> str:
         if not self.configured:
             raise TTSProviderError("ElevenLabs: credencial ou voice_id ausente")
+        # Remove [urgent]/[rushed] do início (embaralham a dicção)
+        # e [slowly] (derruba o volume do trecho) — ver narration_qa.
+        text = sanitize_elevenlabs_text(text)
         response = self._request(text, preset, include_speed=True)
         speed = float(preset.get("eleven_speed", 1.0))
         if response.status_code in {400, 422} and abs(speed - 1.0) > 0.01:
@@ -210,7 +249,7 @@ class HybridTTSRouter:
         eleven_voice = (
             os.getenv("ELEVENLABS_VOICE_ID")
             or os.getenv("ELEVEN_LABS_VOICE_ID")
-            or "21m00Tcm4TlvDq8ikWAM"
+            or APPROVED_VOICE_ID
         )
         return cls(
             GoogleChirpProvider(
@@ -221,11 +260,18 @@ class HybridTTSRouter:
             ElevenLabsProvider(
                 eleven_key,
                 eleven_voice,
-                os.getenv("ELEVENLABS_MODEL_ID", "eleven_multilingual_v2"),
+                os.getenv("ELEVENLABS_MODEL_ID")
+                or os.getenv("ELEVEN_LABS_MODEL_ID")
+                or APPROVED_MODEL_ID,
                 session=session,
             ),
-            mode=os.getenv("AUDIO_TTS_MODE", "auto"),
-            fallback_enabled=_env_bool("AUDIO_TTS_FALLBACK", True),
+            # Narração oficial aprovada em 2026-12-11: ElevenLabs v4
+            # (~US$ 0,013 por criativo). Chirp é alternativa explícita
+            # (AUDIO_TTS_MODE=chirp). Fallback desligado por padrão:
+            # se o ElevenLabs falhar, o erro aparece — a qualidade
+            # não cai para o Chirp em silêncio.
+            mode=os.getenv("AUDIO_TTS_MODE", "elevenlabs"),
+            fallback_enabled=_env_bool("AUDIO_TTS_FALLBACK", False),
             max_chars=_env_int("AUDIO_TTS_MAX_CHARS", 5000),
         )
 

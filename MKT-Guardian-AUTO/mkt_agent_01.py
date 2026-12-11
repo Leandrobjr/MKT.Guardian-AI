@@ -33,6 +33,18 @@ from tts_narration import (
     resolve_overlay_cta,
 )
 from hybrid_tts import HybridTTSRouter
+try:
+    from cost_guard import expensive_video_allowed, record_cost, estimate_cost
+except ImportError:  # pragma: no cover - roda sem o módulo novo
+    def expensive_video_allowed(campaign_id: str = "") -> bool:
+        return False
+
+    def record_cost(*args, **kwargs):
+        return {}
+
+    def estimate_cost(*args, **kwargs):
+        return 0.0
+
 from storyboard import format_storyboard_prompt
 from kling_client import (
     KLING_BASE_URL,
@@ -1798,6 +1810,16 @@ class MediaFactory:
         if not self.kling_enabled:
             self.last_kling_error = "Kling desligado (KLING_ENABLED=false)."
             print("⏭️ Kling desligado — API nao sera chamada.")
+            return ""
+        # Fase 1 — trava de custo: Kling só com aprovação explícita do
+        # LEANDRO para esta campanha (MKT_ALLOW_KLING=true e id na
+        # lista MKT_KLING_APPROVED_IDS). Sem isso, usa vídeo simples.
+        if not expensive_video_allowed(basename or ""):
+            self.last_kling_error = (
+                "Kling bloqueado pela trava de custo da Fase 1: "
+                "vídeo caro só com aprovação explícita para esta campanha."
+            )
+            print("⏭️ Kling bloqueado pela trava de custo — usando vídeo simples (FFmpeg).")
             return ""
         if not self.kling_key and not os.getenv("KLING_ACCESS_KEY"):
             print("❌ Kling: KLING_API_KEY ausente no .env")

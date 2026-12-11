@@ -95,6 +95,38 @@ class TestHybridTTS(unittest.TestCase):
             self.assertEqual(kwargs["headers"]["X-Goog-Api-Key"], "segredo-google")
             self.assertNotIn("speakingRate", kwargs["json"]["audioConfig"])
 
+    def test_chirp_envia_ssml_quando_texto_comeca_com_speak(self):
+        audio = b"a" * 1500
+        session = FakeSession(
+            [
+                FakeResponse(
+                    body={"audioContent": base64.b64encode(audio).decode("ascii")}
+                )
+            ]
+        )
+        provider = GoogleChirpProvider(
+            "segredo-google",
+            "pt-BR-Chirp3-HD-Aoede",
+            session=session,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "voz.mp3")
+            provider.synthesize(
+                "<speak><prosody rate=\"slow\">Era a voz clonada.</prosody></speak>",
+                output,
+                {},
+            )
+
+            self.assertTrue(os.path.isfile(output))
+            url, kwargs = session.calls[0]
+            self.assertEqual(
+                kwargs["json"]["input"],
+                {
+                    "ssml": "<speak><prosody rate=\"slow\">Era a voz clonada.</prosody></speak>"
+                },
+            )
+            self.assertNotIn("speakingRate", kwargs["json"]["audioConfig"])
+
     def test_fallback_para_elevenlabs_quando_chirp_falha(self):
         session = FakeSession(
             [

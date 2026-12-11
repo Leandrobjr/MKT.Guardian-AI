@@ -21,3 +21,11 @@ contexto_negocio/memoria/scam_rotacao.json
 /nano
 
 desktop/config.js
+
+# --- Fase 1: custo e trilhas (não vão para o Git) ---
+.cache_geracao/
+custo_criativos.jsonl
+cost_ledger.jsonl
+trilhas_sonoras/*.mp3
+trilhas_sonoras/**/*.mp3
+trilhas_manifest.json

@@ -1,0 +1,6 @@
+mes,campanha,item,fornecedor,custo_estimado_brl,veio_do_cache,observacao
+2026-12,EXEMPLO-campanha-01,gemini_image_1k,gemini,0.15,False,EXEMPLO — não é dado real do LEANDRO
+2026-12,EXEMPLO-campanha-01,gemini_text_copy,opencode,0.10,False,EXEMPLO — não é dado real do LEANDRO
+2026-12,EXEMPLO-campanha-01,chirp_tts_1000_chars,chirp,0.09,False,EXEMPLO — não é dado real do LEANDRO
+2026-12,EXEMPLO-campanha-01,still_video_ffmpeg,local,0.00,False,EXEMPLO — vídeo simples no computador
+2026-12,EXEMPLO-campanha-02,gemini_image_1k,gemini,0.00,True,EXEMPLO — veio do cache, não pagou de novo

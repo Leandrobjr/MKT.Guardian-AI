@@ -13,6 +13,12 @@ from PIL import Image
 
 from campaign_history import visual_hash
 from campaign_coherence import story_narration_outcome_errors
+from creative_ruler import evaluate_creative_ruler
+
+try:
+    from narration_qa import audit_narration
+except Exception:  # pragma: no cover
+    audit_narration = None  # type: ignore
 
 
 _PLACEHOLDERS = {
@@ -296,6 +302,23 @@ def _audit_media(
             video_probe = _probe_streams(video_path, runner)
             video_types = _stream_types(video_probe)
             audit.metrics["video_streams"] = sorted(video_types)
+            # Dados reais do MP4 (ffprobe) para a régua: duração e
+            # dimensões medidas, não declaradas. A régua roda depois
+            # da mídia e lê estas métricas quando o criativo não
+            # traz duracao_segundos / largura / altura.
+            video_duration = _duration(video_probe)
+            if video_duration is not None:
+                audit.metrics["video_duration_seconds"] = round(video_duration, 3)
+            for stream in video_probe.get("streams", []):
+                if isinstance(stream, dict) and stream.get("codec_type") == "video":
+                    try:
+                        audit.metrics["video_dimensions"] = {
+                            "width": int(stream["width"]),
+                            "height": int(stream["height"]),
+                        }
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                    break
             if "video" not in video_types:
                 audit.add_blocking("video_invalido", "MP4 não contém stream de vídeo válido.")
             if "audio" not in video_types:
@@ -369,7 +392,7 @@ def _recommended_stage_from_blocking(audit: CreativeAssetAudit, is_video: bool) 
     if audit.recommended_stage:
         return audit.recommended_stage
     codes = {issue.code for issue in audit.blocking}
-    if codes & {"audio_ausente", "audio_no_video_ausente"}:
+    if codes & {"audio_ausente", "audio_no_video_ausente", "narracao_diccao", "narracao_volume_segmento"}:
         return "audio"
     if "video_invalido" in codes:
         return "video"
@@ -397,6 +420,106 @@ def _audit_story_narration(audit: CreativeAssetAudit, creative_data: dict, asset
     audit.add_blocking("desfecho_divergente", errors[0])
 
 
+def _audit_creative_ruler(audit: CreativeAssetAudit, creative_data: dict) -> None:
+    """Régua de qualidade do criativo (Fase 1): 6 critérios, 0-5 cada.
+
+    Mínimo: 22/30 e nenhum critério abaixo de 3. Se reprovar, é
+    blocking — a campanha não vai para aprovação/publicação.
+    O 6º critério (formato e movimento) usa, quando existirem,
+    os dados medidos do MP4 em audit.metrics (video_duration_seconds
+    e video_dimensions, gravados por _audit_media) — por isso esta
+    função roda DEPOIS de _audit_media. Sem dado de vídeo, o 6º
+    critério vale 3 (neutro) e a régua de texto continua valendo.
+    A QA técnica continua antes; a régua vem depois e não a substitui.
+    Não chama API: custo zero.
+    """
+    enriched = dict(creative_data)
+    if "duracao_segundos" not in enriched and "duration_seconds" not in enriched:
+        duration = audit.metrics.get("video_duration_seconds")
+        if duration is not None:
+            enriched["duracao_segundos"] = duration
+    dimensions = audit.metrics.get("video_dimensions") or {}
+    if isinstance(dimensions, dict):
+        if "largura" not in enriched and "width" not in enriched and dimensions.get("width"):
+            enriched["largura"] = dimensions["width"]
+        if "altura" not in enriched and "height" not in enriched and dimensions.get("height"):
+            enriched["altura"] = dimensions["height"]
+    ruler = evaluate_creative_ruler(enriched)
+    audit.metrics["creative_ruler"] = ruler
+    audit.metrics["creative_ruler_passed"] = bool(ruler["passed"])
+    if ruler["passed"]:
+        return
+    audit.recommended_stage = "copy"
+    audit.add_blocking(
+        "regua_criativa_abaixo_minimo",
+        f"Régua do criativo {ruler['total']}/{ruler['max_total']} abaixo do mínimo "
+        f"{ruler['min_total']}/{ruler['max_total']} ou critério abaixo de "
+        f"{ruler['min_per_criterion']}: "
+        + "; ".join(
+            f"{key} {score}/5 — {ruler['reasons'][key]}"
+            for key, score in ruler["scores"].items()
+        ),
+    )
+
+
+def _audit_narration_qa(audit: CreativeAssetAudit, creative_data: dict, assets: dict) -> None:
+    """Gate de narração (Fase 1, 2026-12-11): dicção e volume por frase.
+
+    Roda quando há audio_file + narration_script. Dicção ruim ou
+    frase >3 dB abaixo da mais alta = blocking
+    (narracao_diccao / narracao_volume_segmento). Sem
+    faster-whisper/ffmpeg no ambiente, vira só warning — a
+    auditoria não quebra em ambiente sem as ferramentas.
+    """
+    audio_path = _usable_path(assets.get("audio_file"))
+    script = str(
+        assets.get("narration_script")
+        or creative_data.get("narration_script")
+        or ""
+    ).strip()
+    if not audio_path or not script or not os.path.isfile(audio_path):
+        return
+    if audit_narration is None:
+        audit.add_warning("narracao_qa_indisponivel", "narration_qa.py indisponível.")
+        return
+    try:
+        result = audit_narration(audio_path, script)
+    except Exception as exc:
+        audit.add_warning("narracao_qa_erro", f"QA de narração indisponível: {exc}")
+        return
+    audit.metrics["narration_qa"] = {
+        key: result.get(key)
+        for key in (
+            "duration_seconds", "integrated_lufs",
+            "diction_issues", "segment_loudness_issues", "warnings",
+        )
+    }
+    for warning in result.get("warnings") or []:
+        audit.add_warning("narracao_qa_aviso", str(warning))
+    if result.get("diction_issues"):
+        details = "; ".join(
+            f"esperado '{issue.get('esperado')}', ouvido '{issue.get('ouvido')}'"
+            for issue in result["diction_issues"][:3]
+        )
+        audit.recommended_stage = "audio"
+        audit.add_blocking(
+            "narracao_diccao",
+            f"Dicção da narração reprovada na transcrição: {details}.",
+        )
+    if result.get("segment_loudness_issues"):
+        details = "; ".join(
+            f"'{issue.get('trecho')}' a {issue.get('lufs')} LUFS "
+            f"({issue.get('diferenca_db')} dB abaixo da frase mais alta)"
+            for issue in result["segment_loudness_issues"][:3]
+        )
+        audit.recommended_stage = "audio"
+        audit.add_blocking(
+            "narracao_volume_segmento",
+            f"Frase da narração com volume muito abaixo do resto: {details}.",
+        )
+
+
+
 def audit_creative_assets(
     creative_data: dict,
     config: dict,
@@ -413,6 +536,8 @@ def audit_creative_assets(
     _audit_cta(audit, creative_data)
     _audit_story_narration(audit, creative_data, assets)
     _audit_media(audit, creative_data, config, assets, runner)
+    _audit_narration_qa(audit, creative_data, assets)
+    _audit_creative_ruler(audit, creative_data)
     _audit_visual_variation(audit, creative_data, config_for_variation, history)
     if visual_auditor is not None:
         _audit_visual_quality(audit, creative_data, config, assets, visual_auditor)

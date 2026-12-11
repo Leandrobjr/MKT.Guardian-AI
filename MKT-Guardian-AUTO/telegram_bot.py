@@ -441,17 +441,39 @@ class CampaignBot:
     # HTTP helpers
     # -----------------------------------------------------------------------
 
+    @staticmethod
+    def _log_telegram_error(method: str, data: dict) -> None:
+        """Mostra o erro que o Telegram devolveu, em vez de engoli-lo.
+
+        Sem isto, token inválido (401), chat_id errado (400) e conflito de
+        polling/webhook (409) viram um loop silencioso: o bot parece morto
+        e nada no log explica o motivo.
+        """
+        if data and not data.get("ok", True):
+            print(
+                f"[Bot] Telegram recusou {method}: "
+                f"erro {data.get('error_code')} - {data.get('description', 'sem descrição')}"
+            )
+
     async def _post(self, session: aiohttp.ClientSession, method: str, **kwargs) -> dict:
         url = f"{self._base}/{method}"
         try:
             async with session.post(url, json=kwargs, timeout=aiohttp.ClientTimeout(total=30)) as r:
-                return await r.json()
+                data = await r.json()
+                self._log_telegram_error(method, data)
+                return data
         except Exception as e:
             print(f"[Bot] Erro HTTP {method}: {e}")
             return {}
 
     async def _get_updates(self, session: aiohttp.ClientSession, offset: int, timeout: int = 25) -> list:
-        params = {"offset": offset, "timeout": timeout, "allowed_updates": ["message", "callback_query"]}
+        # allowed_updates precisa ir como JSON na query; uma lista Python
+        # vira parâmetros repetidos, que o Telegram não interpreta.
+        params = {
+            "offset": offset,
+            "timeout": timeout,
+            "allowed_updates": json.dumps(["message", "callback_query"]),
+        }
         try:
             async with session.get(
                 f"{self._base}/getUpdates",
@@ -459,8 +481,13 @@ class CampaignBot:
                 timeout=aiohttp.ClientTimeout(total=timeout + 10),
             ) as r:
                 data = await r.json()
-                return data.get("result", [])
-        except Exception:
+                self._log_telegram_error("getUpdates", data)
+                if data.get("error_code") == 409:
+                    # Outro processo (ou webhook) está consumindo os updates.
+                    await asyncio.sleep(5)
+                return data.get("result", []) if data.get("ok") else []
+        except Exception as e:
+            print(f"[Bot] Erro HTTP getUpdates: {e}")
             return []
 
     async def _send(
@@ -953,6 +980,18 @@ class CampaignBot:
         print("[Bot] Guardian AI Campaign Bot iniciado. Envie /nova no Telegram.")
         offset = 0
         async with aiohttp.ClientSession() as session:
+            # Valida o token antes do loop: com token inválido o getUpdates
+            # só devolve 401 para sempre e o bot parece morto sem explicação.
+            me = await self._post(session, "getMe")
+            if me.get("error_code") == 401:
+                print(
+                    "[Bot] Token inválido. Confira TELEGRAM_BOT_TOKEN no .env "
+                    "da raiz do repositório (não o de MKT-Guardian-AUTO/)."
+                )
+                return
+            if me.get("ok"):
+                username = me.get("result", {}).get("username", "?")
+                print(f"[Bot] Token válido: @{username}. Chat configurado: ...{self.chat_id[-4:]}")
             # Descartar updates antigos acumulados (timeout=0 → retorno imediato)
             updates = await self._get_updates(session, -1, timeout=0)
             if updates:
@@ -977,6 +1016,12 @@ class CampaignBot:
                             or upd.get("callback_query", {}).get("message", {}).get("chat", {}).get("id", "")
                         )
                         if chat and chat != self.chat_id:
+                            # Sem este aviso, chat_id errado = bot mudo.
+                            print(
+                                f"[Bot] Mensagem ignorada: veio do chat ...{chat[-4:]}, "
+                                f"mas o .env espera ...{self.chat_id[-4:]}. "
+                                "Confira TELEGRAM_CHAT_ID (descobrir_chat_id.py)."
+                            )
                             continue
 
                         # Aprovação de campanha tem prioridade sobre o wizard

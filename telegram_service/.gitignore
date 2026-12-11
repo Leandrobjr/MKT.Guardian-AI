@@ -1,0 +1,6 @@
+state.json
+pedidos_campanha.jsonl
+pedidos_atendidos.md
+bot.log
+bot.pid
+__pycache__/
